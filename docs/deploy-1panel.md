@@ -226,16 +226,17 @@ git tag v0.1.0 && git push origin v0.1.0    # 产出 0.1.0、0.1 标签，并把
 
 流水线已经内置「一次构建、双仓库推送」：只要在仓库里配好 4 个 secrets，之后每次构建都会同时推 GHCR 和 ACR，镜像内容与标签完全一致；没配就自动跳过，只推 GHCR。
 
-在本地终端执行（`gh` 已登录本仓库即可）：
+仓库里已经设好两个非敏感项：`ACR_REGISTRY=registry.cn-hangzhou.aliyuncs.com`、`ACR_NAMESPACE=creator2k`。你只需要补两个凭据。**在装有 gh 的机器上**（服务器上没有 gh 也没关系）：
 
 ```bash
-gh secret set ACR_REGISTRY  -b 'registry.cn-hangzhou.aliyuncs.com' --repo creator2k/lumina-cms
-gh secret set ACR_NAMESPACE -b 'creator2k'                        --repo creator2k/lumina-cms
-gh secret set ACR_USERNAME  -b '<阿里云账号全名或 RAM 用户名>'      --repo creator2k/lumina-cms
-gh secret set ACR_PASSWORD                                        --repo creator2k/lumina-cms   # 交互式粘贴固定密码，不进 shell 历史
+gh secret set ACR_USERNAME -b '<阿里云账号全名或 RAM 用户名>' --repo creator2k/lumina-cms
+gh secret set ACR_PASSWORD --repo creator2k/lumina-cms    # 交互式粘贴「固定密码」，不进 shell 历史
 ```
 
-也可以在 GitHub → Settings → Secrets and variables → Actions 里逐条添加。前两个 secrets 的作用是拼出镜像地址 `$ACR_REGISTRY/$ACR_NAMESPACE/lumina-cms`。
+没有 gh CLI 时，直接在网页里加这两个 secret：
+https://github.com/Creator2K/lumina-cms/settings/secrets/actions → **New repository secret**，名称分别填 `ACR_USERNAME`、`ACR_PASSWORD`，值粘贴进去。
+
+> ACR 推送是独立一步且允许失败：凭据写错或网络不通只会让运行摘要里出现一条警告，GHCR 的 `latest` 仍会正常更新，不会连带把发布搞崩。
 
 前置条件（阿里云控制台）：
 
