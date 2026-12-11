@@ -244,6 +244,8 @@ https://github.com/Creator2K/lumina-cms/settings/secrets/actions → **New repos
 2. 创建命名空间 `creator2k`；仓库名 `lumina-cms`（多数情况首次推送会自动建仓库，若报 `repository does not exist` 就先在控制台手动建一个同名私有仓库）
 3. 在 ACR → 访问凭证 里设置「固定密码」，它就是 `ACR_PASSWORD`
 
+> **兼容性说明**：buildx 默认会给镜像附带 provenance / SBOM 证明清单（`application/vnd.oci.empty.v1+json`），阿里云 ACR 个人版不认识这种清单类型，推送时会报 `denied: unknown manifest class`。工作流里已经用 `provenance: false` + `sbom: false` 关掉，**不要加回来**；GHCR 侧也因此少了一个 `unknown/unknown` 的空架构条目，拉取更干净。
+
 配好后再推一次代码（或手动触发 Docker Publish），运行摘要里会同时列出两套镜像地址。
 
 服务器侧切换成 ACR 镜像，只需改编排里的一行：
@@ -270,7 +272,9 @@ docker pull ghcr.io/creator2k/lumina-cms:latest && docker compose -f /opt/1panel
 |---|---|
 | 域名访问 502 | 容器没起或端口不通：`docker ps`、`docker logs lumina-cms`、`curl 127.0.0.1:8787/api/health` 三步定位 |
 | 登录成功又跳回登录页 | `COOKIE_SECURE=true` 但走的是 HTTP；或反向代理没透传 Cookie。先用 HTTPS，再确认 `Set-Cookie` 带 `Secure` |
-| `docker pull` 报 `unauthorized` | GHCR 包是私有的：先 `docker login ghcr.io`（PAT 需 `read:packages`），或把包设为 public |
+| `docker pull` 报 `unauthorized` | GHCR 包是私有的，或 ACR 仓库没登录：`docker login registry.cn-hangzhou.aliyuncs.com`（ACR 个人版仓库默认私有） |
+| ACR 推送报 `denied: unknown manifest class` | 阿里云 ACR 不认 buildx 的 provenance/SBOM 清单，确认 workflow 里 `provenance: false`、`sbom: false` 还在 |
+| ACR 推送报 `invalid reference format` | `ACR_REGISTRY` / `ACR_NAMESPACE` 里混进了大写、空格、`https://` 或结尾斜杠，改成纯小写主机名 + 命名空间 |
 | 构建被 kill / OOM | 加 swap（见 1B），或换 4G 机器 / 改用 GHCR 镜像 |
 | `ERR_PNPM_IGNORED_BUILDS` | pnpm 11 要求显式放行安装脚本，`pnpm-workspace.yaml` 的 `allowBuilds: {esbuild: true}` 不能删 |
 | 容器日志 `Cannot find module ...` | 镜像启动命令与构建产物路径不一致。本仓库是 `node dist/server/server/index.js`，与 `tsc -p tsconfig.server.json` 输出一致 |
