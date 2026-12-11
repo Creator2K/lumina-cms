@@ -4,6 +4,21 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # 只在这些路径变化时才重建镜像：改文档、改这个 workflow 本身都不该触发一次跨境上传
+    paths:
+      - 'src/**'
+      - 'server/**'
+      - 'shared/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'index.html'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.dockerignore'
+      - 'Dockerfile'
+      - 'docker-entrypoint.sh'
   workflow_dispatch:
     inputs:
       platforms:
