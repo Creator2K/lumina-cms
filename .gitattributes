@@ -1,0 +1,6 @@
+# 统一切成 LF：Docker 里的 /bin/sh 不认识 CRLF，脚本一旦被转成 CRLF 容器会直接起不来
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.woff2 binary

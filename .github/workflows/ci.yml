@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+
+jobs:
+  build:
+    name: Typecheck & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build (web + server)
+        run: pnpm build
+
+      # 用构建产物起一次服务，验证入口路径、自动建库与登录接口
+      - name: Smoke test built server
+        run: |
+          set -euo pipefail
+          export DATA_DIR="$RUNNER_TEMP/lumina-data"
+          export PORT=8899
+          export NODE_ENV=production
+          mkdir -p "$DATA_DIR"
+          node dist/server/server/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8899/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8899/api/health
+          curl -fsS -o /dev/null -w 'index: %{http_code}\n' http://127.0.0.1:8899/
+          curl -fsS -c "$RUNNER_TEMP/cookies.txt" -H 'Content-Type: application/json' \
+            -d '{"username":"owner","password":"studio123"}' \
+            http://127.0.0.1:8899/api/auth/login > /dev/null
+          curl -fsS -b "$RUNNER_TEMP/cookies.txt" -o /dev/null -w 'dashboard: %{http_code}\n' \
+            http://127.0.0.1:8899/api/dashboard
+          kill $SERVER_PID

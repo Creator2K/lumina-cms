@@ -1,0 +1,12 @@
+# Caddy 反向代理示例
+# 使用前把 cms.example.com 换成你的域名，并把 DNS 解析到服务器。
+# Caddy 会自动申请并续期 Let's Encrypt 证书。
+
+cms.example.com {
+  encode gzip zstd
+  reverse_proxy 127.0.0.1:8787
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    X-Content-Type-Options nosniff
+  }
+}

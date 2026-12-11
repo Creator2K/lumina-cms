@@ -1,0 +1,186 @@
+import * as React from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ChevronRight, Plus, Search, UserPlus, Users } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '@/lib/api';
+import { Avatar, Badge, Button, Card, EmptyState, Field, Input, Modal, PageLoader, Select, Textarea } from '@/components/ui';
+import { avatarColor, formatDate, money } from '@/lib/format';
+import type { Customer } from '@shared/types';
+
+export function CustomersPage() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [search, setSearch] = React.useState(searchParams.get('search') || '');
+  const [level, setLevel] = React.useState<'all' | 'vip' | 'normal'>('all');
+  const [newOpen, setNewOpen] = React.useState(searchParams.get('new') === '1');
+
+  React.useEffect(() => {
+    setSearch(searchParams.get('search') || '');
+  }, [searchParams]);
+
+  React.useEffect(() => {
+    if (searchParams.get('new') === '1') setNewOpen(true);
+  }, [searchParams]);
+
+  const { data: customers = [], isLoading } = useQuery<Customer[]>({
+    queryKey: ['customers', search, level],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (search) params.set('search', search);
+      if (level !== 'all') params.set('level', level);
+      const suffix = params.toString();
+      return api.get(`/customers${suffix ? `?${suffix}` : ''}`);
+    },
+  });
+
+  const closeNew = (open: boolean) => {
+    setNewOpen(open);
+    if (!open) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('new');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const vipCount = customers.filter((customer) => customer.level === 'vip').length;
+  const totalSpent = customers.reduce((sum, customer) => sum + (customer.stats?.totalSpentCents || 0), 0);
+
+  return (
+    <div className="page">
+      <div className="page-header">
+        <div>
+          <div className="eyebrow">Client Book</div>
+          <h1 className="page-title">客户会员</h1>
+          <p className="page-subtitle">从第一次咨询到每一次复购，把关系留在同一本册子里。</p>
+        </div>
+        <div className="page-actions">
+          <Button variant="primary" icon={<Plus size={15} />} onClick={() => setNewOpen(true)}>新增客户</Button>
+        </div>
+      </div>
+
+      <div className="kpi-grid kpi-grid-3" style={{ marginTop: 0, marginBottom: 16 }}>
+        <Card className="stat-card card-hover" style={{ minHeight: 112 }}>
+          <div className="stat-top"><div><div className="stat-label">客户总数</div><div className="stat-value">{customers.length}<small> 位</small></div></div><span className="stat-icon"><Users size={18} /></span></div>
+        </Card>
+        <Card className="stat-card card-hover" style={{ minHeight: 112 }}>
+          <div className="stat-top"><div><div className="stat-label">VIP 会员</div><div className="stat-value">{vipCount}<small> 位</small></div></div><span className="stat-icon gold"><Users size={18} /></span></div>
+        </Card>
+        <Card className="stat-card card-hover" style={{ minHeight: 112 }}>
+          <div className="stat-top"><div><div className="stat-label">累计消费</div><div className="stat-value">{money(totalSpent, { compact: true })}</div></div><span className="stat-icon sage"><Users size={18} /></span></div>
+        </Card>
+      </div>
+
+      <Card>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 18px', flexWrap: 'wrap', borderBottom: '1px solid var(--line)' }}>
+          <div className="topbar-search" style={{ width: 280, background: 'var(--surface)' }}>
+            <Search size={15} />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="搜索姓名、手机号或微信"
+            />
+          </div>
+          <div className="filter-row">
+            {[
+              { value: 'all', label: '全部' },
+              { value: 'vip', label: 'VIP' },
+              { value: 'normal', label: '普通客户' },
+            ].map((item) => (
+              <button key={item.value} className={`filter-chip ${level === item.value ? 'active' : ''}`} onClick={() => setLevel(item.value as any)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <span style={{ marginLeft: 'auto', fontSize: 10.5, color: 'var(--muted)' }}>共 {customers.length} 位客户</span>
+        </div>
+
+        {isLoading ? <PageLoader /> : customers.length ? (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>客户</th>
+                  <th>联系方式</th>
+                  <th>等级</th>
+                  <th>来源</th>
+                  <th>最近到店</th>
+                  <th>会员卡余额</th>
+                  <th>累计消费</th>
+                  <th style={{ textAlign: 'right' }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {customers.map((customer) => (
+                  <tr key={customer.id} onClick={() => navigate(`/customers/${customer.id}`)} style={{ cursor: 'pointer' }}>
+                    <td>
+                      <div className="cell-person">
+                        <Avatar name={customer.name} color={avatarColor(customer.name)} />
+                        <div>
+                          <div className="name">{customer.name}</div>
+                          <div className="sub">{customer.tags.slice(0, 2).join(' · ') || '暂无标签'}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ color: 'var(--ink-2)' }}>{customer.phone}</div>
+                      <div style={{ fontSize: 10, color: 'var(--muted)' }}>{customer.wechat || '未添加微信'}</div>
+                    </td>
+                    <td>{customer.level === 'vip' ? <Badge tone="gold">VIP</Badge> : <Badge tone="neutral" dot={false}>普通</Badge>}</td>
+                    <td>{customer.source || '—'}</td>
+                    <td>{customer.lastVisitAt ? formatDate(customer.lastVisitAt, 'M月d日') : '—'}</td>
+                    <td>{money(customer.stats?.cardBalanceCents || 0)}</td>
+                    <td className="cell-main">{money(customer.stats?.totalSpentCents || 0)}</td>
+                    <td>
+                      <div className="cell-actions">
+                        <button className="icon-btn" style={{ width: 30, height: 30 }} aria-label="查看"><ChevronRight size={15} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState icon={<UserPlus size={20} />} title="还没有找到客户" description="换个关键词，或者先建档一位新客户。" action={<Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => setNewOpen(true)}>新增客户</Button>} />
+        )}
+      </Card>
+
+      <NewCustomerModal open={newOpen} onOpenChange={closeNew} onCreated={() => { queryClient.invalidateQueries({ queryKey: ['customers'] }); closeNew(false); }} />
+    </div>
+  );
+}
+
+function NewCustomerModal({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => void }) {
+  const [form, setForm] = React.useState({ name: '', phone: '', wechat: '', gender: '女', source: '小红书', level: 'normal', tags: '', notes: '' });
+  const [saving, setSaving] = React.useState(false);
+  const submit = async () => {
+    if (!form.name || !form.phone) { toast.error('请填写姓名和手机号'); return; }
+    setSaving(true);
+    try {
+      await api.post('/customers', { ...form, tags: form.tags.split(/[,，\s]+/).filter(Boolean) });
+      toast.success('客户已建档');
+      setForm({ name: '', phone: '', wechat: '', gender: '女', source: '小红书', level: 'normal', tags: '', notes: '' });
+      onCreated();
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="新增客户" subtitle="先留下联系方式，后面的故事慢慢写。" footer={<><Button variant="ghost" onClick={() => onOpenChange(false)}>取消</Button><Button variant="primary" onClick={submit} disabled={saving}>{saving ? '保存中…' : '建立档案'}</Button></>}>
+      <div className="form-grid">
+        <Field label="姓名" required><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="客户姓名" /></Field>
+        <Field label="手机号" required><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="138 0000 0000" /></Field>
+        <Field label="微信号"><Input value={form.wechat} onChange={(e) => setForm({ ...form, wechat: e.target.value })} placeholder="选填" /></Field>
+        <Field label="性别"><Select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}><option>女</option><option>男</option><option>其他</option></Select></Field>
+        <Field label="来源"><Select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>{['小红书', '大众点评', '朋友介绍', '微信', '路过', '复购'].map((item) => <option key={item}>{item}</option>)}</Select></Field>
+        <Field label="等级"><Select value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}><option value="normal">普通客户</option><option value="vip">VIP 会员</option></Select></Field>
+        <Field label="标签" className="span-2" hint="用逗号或空格分隔，例如：婚纱 复购 高定"><Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="婚纱 复购" /></Field>
+        <Field label="备注" className="span-2"><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="偏好、禁忌、拍摄需求…" /></Field>
+      </div>
+    </Modal>
+  );
+}

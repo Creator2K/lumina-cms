@@ -1,0 +1,10 @@
+node_modules
+dist
+data
+backups
+.pnpm-store
+.tmp
+.edge
+.env
+*.log
+_*.mjs

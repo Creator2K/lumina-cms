@@ -1,0 +1,7 @@
+nodeLinker: hoisted
+
+storeDir: .pnpm-store
+
+# pnpm 11 用 allowBuilds 控制允许执行安装脚本的依赖（旧的 onlyBuiltDependencies 已移除）
+allowBuilds:
+  esbuild: true

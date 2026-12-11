@@ -1,0 +1,38 @@
+# LUMINA CMS · 1Panel 部署编排（推荐用法）
+#
+# 使用方式：1Panel → 容器 → 编排 → 创建编排 → 选「编辑」，把本文件内容整段粘贴进去，名称填 lumina。
+# 镜像由 GitHub Actions 构建并推送到 GHCR（见 .github/workflows/docker-publish.yml）；
+# 服务器只需要先 docker login ghcr.io（私有包）或把包设为 public，然后 pull。
+# 想改成服务器本地构建：把 image 换成 lumina-cms:0.1.0，并先按 docs/deploy-1panel.md 第 1B 节 docker build。
+services:
+  app:
+    # GHCR 要求全小写；换仓库时同步改 .github/workflows/docker-publish.yml 的 env.IMAGE
+    image: ghcr.io/creator2k/lumina-cms:latest
+    container_name: lumina-cms
+    restart: unless-stopped
+    ports:
+      # 仅监听本机回环地址：8787 不对公网开放，由 1Panel 的 OpenResty 反代转发
+      - "127.0.0.1:8787:8787"
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      DATA_DIR: /app/data
+      TZ: Asia/Shanghai
+      # 先用 http://IP:8787 自测时保持 false；配好 HTTPS 域名后改成 "true" 再重建容器
+      COOKIE_SECURE: "false"
+      # 本地快照保留份数（data/backups 下）
+      BACKUP_KEEP: "30"
+    volumes:
+      # SQLite 数据库、WAL 文件和 backups 都在这个目录，备份与迁移只需关注它
+      - /opt/lumina/data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
