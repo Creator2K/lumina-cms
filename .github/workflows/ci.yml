@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 on:
   push:
@@ -18,13 +18,13 @@ jobs:
     name: Typecheck & build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -38,7 +38,7 @@ jobs:
       - name: Build (web + server)
         run: pnpm build
 
-      # 用构建产物起一次服务，验证入口路径、自动建库与登录接口
+      # 鐢ㄦ瀯寤轰骇鐗╄捣涓€娆℃湇鍔★紝楠岃瘉鍏ュ彛璺緞銆佽嚜鍔ㄥ缓搴撲笌鐧诲綍鎺ュ彛
       - name: Smoke test built server
         run: |
           set -euo pipefail
