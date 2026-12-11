@@ -1,4 +1,4 @@
-﻿name: Docker Publish
+name: Docker Publish
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: '鐩爣骞冲彴锛堝骞冲彴浼氳Е鍙?QEMU 鏋勫缓锛岄€熷害鏄捐憲鍙樻參锛?
+        description: '目标平台（多平台会触发 QEMU 构建，速度显著变慢）'
         required: false
         default: linux/amd64
 
@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # GHCR 瑕佹眰鍏ㄥ皬鍐欙紱鎹㈡垚浣犺嚜宸辩殑浠撳簱鏃跺悓姝ユ敼杩欓噷锛堜互鍙?deploy/1panel/docker-compose.yml锛?  IMAGE: ghcr.io/creator2k/lumina-cms
+  # GHCR 要求全小写；换成你自己的仓库时同步改这里（以及 deploy/1panel/docker-compose.yml）
+  IMAGE: ghcr.io/creator2k/lumina-cms
 
 jobs:
   publish:
@@ -65,7 +66,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # 鎶婂垰鎺ㄤ笂鍘荤殑闀滃儚鐪熻窇涓€閬嶏細鑳介獙璇?Dockerfile 鐨勫惎鍔ㄥ懡浠ゃ€佹暟鎹洰褰曞垵濮嬪寲鍜屽仴搴锋帴鍙?      - name: Smoke test published image
+      # 把刚推上去的镜像真跑一遍：能验证 Dockerfile 的启动命令、数据目录初始化和健康接口
+      - name: Smoke test published image
         run: |
           set -euo pipefail
           IMG="$(echo "${{ steps.meta.outputs.tags }}" | head -n1)"
@@ -84,11 +86,11 @@ jobs:
       - name: Summary
         run: |
           {
-            echo "### 闀滃儚宸叉帹閫?
+            echo "### 镜像已推送"
             echo ""
             echo '```'
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
             echo ""
-            echo "鏈嶅姟鍣ㄤ笂锛歕`docker pull ${IMAGE}:latest\`锛岀劧鍚?1Panel 缂栨帓閲岄噸寤恒€?
+            echo "服务器上：\`docker pull ${IMAGE}:latest\`，然后在 1Panel 编排里重建。"
           } >> "$GITHUB_STEP_SUMMARY"
