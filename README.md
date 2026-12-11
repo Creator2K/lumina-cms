@@ -92,10 +92,11 @@ pnpm typecheck    # TypeScript 类型检查
 
 适用于腾讯云轻量应用服务器、阿里云 ECS、华为云、Vultr、Hetzner 等任意 Linux 云主机。
 
-镜像由 GitHub Actions 自动构建推送到 GHCR，服务器上可以完全不留源码：
+镜像由 GitHub Actions 自动构建，同时推送到 GHCR（公开，免登录）和阿里云 ACR（可选，配好 secrets 后自动双推），服务器上可以完全不留源码：
 
 ```bash
-docker pull ghcr.io/creator2k/lumina-cms:latest   # 私有包需先 docker login ghcr.io
+docker pull ghcr.io/creator2k/lumina-cms:latest
+# 国内备用：docker pull registry.cn-hangzhou.aliyuncs.com/creator2k/lumina-cms:latest
 ```
 
 也可以在服务器上自己构建（适合内网、离线或改了代码）：

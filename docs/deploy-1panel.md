@@ -24,30 +24,40 @@
 
 ## 1. 获取镜像
 
-### 1A. 直接拉 GHCR 镜像（推荐，服务器上不需要源码）
+### 1A. 直接拉镜像（推荐，服务器上不需要源码）
 
-镜像地址：`ghcr.io/creator2k/lumina-cms`，常用标签：
+两个仓库内容完全一致、标签也一致，任选其一：
+
+| 来源 | 地址 | 说明 |
+|---|---|---|
+| GHCR（公开） | `ghcr.io/creator2k/lumina-cms` | 无需登录，全球可达 |
+| 阿里云 ACR（个人版 · 杭州） | `registry.cn-hangzhou.aliyuncs.com/creator2k/lumina-cms` | 国内快；阿里云同地域 ECS 可用内网地址 `registry-vpc.cn-hangzhou.aliyuncs.com/creator2k/lumina-cms` 免公网流量 |
+
+常用标签：
 
 | 标签 | 来源 |
 |---|---|
-| `latest` | `main` 分支最新一次成功构建 |
+| `latest` | `main` 分支最新一次成功构建 / 最新一次发版 |
 | `0.1.0`、`0.1` | 推送 `v0.1.0` 这类 tag 时生成 |
 | `sha-abc1234` | 每次提交的不可变标签，回滚用 |
 | `main` | 分支名标签 |
 
-仓库当前是**私有**的，所以服务器要先登录一次 GHCR：
-
-1. GitHub → Settings → Developer settings → Personal access tokens → 新建 token，勾选 `read:packages`
-2. 在服务器上执行（token 只用于读包）：
+GHCR 是公开包，直接拉：
 
 ```bash
-echo '<你的_PAT>' | docker login ghcr.io -u creator2k --password-stdin
 docker pull ghcr.io/creator2k/lumina-cms:latest
 ```
 
-不想在服务器上放 PAT 的话，也可以在 GitHub 的 Package 设置里把镜像改成 **public**（Settings → Packages → lumina-cms → Change visibility），之后 `docker pull` 无需登录。
+ACR 要登录一次（用户名是阿里云账号全名或 RAM 用户，密码是容器镜像服务控制台设置的「固定密码」）：
 
-登录凭据保存在 `/root/.docker/config.json`，1Panel 重启后依然有效。
+```bash
+docker login registry.cn-hangzhou.aliyuncs.com -u '<阿里云账号>'
+docker pull registry.cn-hangzhou.aliyuncs.com/creator2k/lumina-cms:latest
+```
+
+登录凭据保存在 `/root/.docker/config.json`，1Panel 或服务器重启后依然有效。
+
+> 若 GHCR 拉取返回 `401`/`unauthorized`，说明包被改回了私有：在 GitHub 的 Packages 设置里改回 public，或按 ACR 的方式登录后再拉。
 
 ### 1B. 服务器本地构建（内网 / 离线 / 想改代码时）
 
@@ -202,7 +212,7 @@ docker compose up -d
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | push 到 `main`、PR、手动 | 装依赖 → 类型检查 → 构建 → 用构建产物起服务跑一遍 health / 登录 / dashboard 冒烟 |
-| [`docker-publish.yml`](../.github/workflows/docker-publish.yml) | push 到 `main`、推 `v*` tag、手动 | 构建镜像 → 推 GHCR（`latest` / `0.1.0` / `sha-…`）→ 把镜像拉下来真跑一遍做冒烟 |
+| [`docker-publish.yml`](../.github/workflows/docker-publish.yml) | push 到 `main`、推 `v*` tag、手动 | 构建镜像 → 推 GHCR（配了 ACR secrets 时同时推阿里云 ACR）→ 把镜像拉下来真跑一遍做冒烟 |
 
 发版方式：
 
@@ -211,6 +221,37 @@ git tag v0.1.0 && git push origin v0.1.0    # 产出 0.1.0、0.1 标签，并把
 ```
 
 想换镜像名/所有者，改两处：`docker-publish.yml` 里的 `env.IMAGE`，以及 `deploy/1panel/docker-compose.yml` 的 `image:`（GHCR 要求全小写）。
+
+### 同步到阿里云 ACR
+
+流水线已经内置「一次构建、双仓库推送」：只要在仓库里配好 4 个 secrets，之后每次构建都会同时推 GHCR 和 ACR，镜像内容与标签完全一致；没配就自动跳过，只推 GHCR。
+
+在本地终端执行（`gh` 已登录本仓库即可）：
+
+```bash
+gh secret set ACR_REGISTRY  -b 'registry.cn-hangzhou.aliyuncs.com' --repo creator2k/lumina-cms
+gh secret set ACR_NAMESPACE -b 'creator2k'                        --repo creator2k/lumina-cms
+gh secret set ACR_USERNAME  -b '<阿里云账号全名或 RAM 用户名>'      --repo creator2k/lumina-cms
+gh secret set ACR_PASSWORD                                        --repo creator2k/lumina-cms   # 交互式粘贴固定密码，不进 shell 历史
+```
+
+也可以在 GitHub → Settings → Secrets and variables → Actions 里逐条添加。前两个 secrets 的作用是拼出镜像地址 `$ACR_REGISTRY/$ACR_NAMESPACE/lumina-cms`。
+
+前置条件（阿里云控制台）：
+
+1. 开通「容器镜像服务 ACR」个人版，地域选杭州（与 `ACR_REGISTRY` 对应）
+2. 创建命名空间 `creator2k`；仓库名 `lumina-cms`（多数情况首次推送会自动建仓库，若报 `repository does not exist` 就先在控制台手动建一个同名私有仓库）
+3. 在 ACR → 访问凭证 里设置「固定密码」，它就是 `ACR_PASSWORD`
+
+配好后再推一次代码（或手动触发 Docker Publish），运行摘要里会同时列出两套镜像地址。
+
+服务器侧切换成 ACR 镜像，只需改编排里的一行：
+
+```yaml
+image: registry.cn-hangzhou.aliyuncs.com/creator2k/lumina-cms:0.1.0
+```
+
+并在服务器 `docker login registry.cn-hangzhou.aliyuncs.com`（阿里云同地域 ECS 可把地址换成 `registry-vpc.cn-hangzhou.aliyuncs.com`，走内网、不计公网流量）。
 
 服务器要真正做到「推代码即上线」，可以把 1Panel 计划任务里的 Shell 脚本设成每 10 分钟执行一次：
 
@@ -243,7 +284,7 @@ docker pull ghcr.io/creator2k/lumina-cms:latest && docker compose -f /opt/1panel
 
 | 项 | 值 |
 |---|---|
-| 镜像 | `ghcr.io/creator2k/lumina-cms:latest`（本地构建则是 `lumina-cms:0.1.0`） |
+| 镜像 | `ghcr.io/creator2k/lumina-cms:latest` / `registry.cn-hangzhou.aliyuncs.com/creator2k/lumina-cms:latest`（本地构建则是 `lumina-cms:0.1.0`） |
 | 容器名 | `lumina-cms` |
 | 容器端口 | `8787`（宿主只绑 `127.0.0.1`） |
 | 数据目录 | `/opt/lumina/data`（`lumina.db`、`backups/`） |

@@ -8,6 +8,10 @@ services:
   app:
     # GHCR 要求全小写；换仓库时同步改 .github/workflows/docker-publish.yml 的 env.IMAGE
     image: ghcr.io/creator2k/lumina-cms:latest
+    # 国内服务器想走阿里云 ACR（更快，可与 GHCR 二选一）：
+    #   image: registry.cn-hangzhou.aliyuncs.com/creator2k/lumina-cms:latest
+    # 阿里云同地域 ECS 用内网地址可免公网流量：registry-vpc.cn-hangzhou.aliyuncs.com/creator2k/lumina-cms:latest
+    # 用 ACR 时记得在服务器上先 docker login registry.cn-hangzhou.aliyuncs.com
     container_name: lumina-cms
     restart: unless-stopped
     ports:
