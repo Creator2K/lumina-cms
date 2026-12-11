@@ -8,7 +8,22 @@ export const DATA_DIR = process.env.DATA_DIR || path.resolve(process.cwd(), 'dat
 mkdirSync(DATA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'lumina.db'));
-db.exec('PRAGMA journal_mode = WAL;');
+
+// WAL 在部分环境（老内核的 overlayfs、NFS/ossfs 等网络盘）会直接抛 SQLITE_IOERR。
+// 这种情况不该让整个应用起不来：退回 DELETE journal 模式继续可用，只是并发写入性能略降。
+try {
+  db.exec('PRAGMA journal_mode = WAL;');
+} catch (walError) {
+  const detail = walError instanceof Error ? walError.message : String(walError);
+  console.warn(`[db] 无法启用 WAL（DATA_DIR=${DATA_DIR}）：${detail}`);
+  console.warn('[db] 退回 DELETE journal 模式，功能不受影响，仅并发写入性能下降');
+  try {
+    db.exec('PRAGMA journal_mode = DELETE;');
+  } catch (fallbackError) {
+    console.warn(`[db] 退回 DELETE journal 仍然失败：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`);
+  }
+}
+
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA busy_timeout = 5000;');
 db.exec('PRAGMA synchronous = NORMAL;');
