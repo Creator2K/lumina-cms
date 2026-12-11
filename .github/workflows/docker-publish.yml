@@ -56,6 +56,21 @@ jobs:
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
 
+      # 镜像引用对大小写和空格敏感，而 secrets 在日志里会被打码，出问题时很难定位
+      - name: Validate ACR image reference
+        if: env.ACR_REGISTRY != '' && env.ACR_USERNAME != ''
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "${ACR_REGISTRY}" | grep -Eq '^[a-z0-9.-]+(:[0-9]+)?$'; then
+            echo "::error::ACR_REGISTRY 格式非法：只允许小写字母/数字/点/短横线，可带端口；不要带 https:// 或结尾斜杠"
+            exit 1
+          fi
+          if ! printf '%s' "${ACR_NAMESPACE}" | grep -Eq '^[a-z0-9][a-z0-9._-]*$'; then
+            echo "::error::ACR_NAMESPACE 格式非法：只允许小写字母/数字/点/下划线/短横线，不能有大写或空格"
+            exit 1
+          fi
+          echo "ACR 配置格式检查通过"
+
       - name: GHCR image metadata
         id: meta
         uses: docker/metadata-action@v6
