@@ -109,6 +109,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             NPM_REGISTRY=https://registry.npmjs.org/
+          # 关掉 buildx 的 provenance/SBOM 附加清单：阿里云 ACR 个人版不认 OCI 1.1 的
+          # application/vnd.oci.empty.v1+json，会报 "denied: unknown manifest class"
+          provenance: false
+          sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -126,6 +130,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             NPM_REGISTRY=https://registry.npmjs.org/
+          provenance: false
+          sbom: false
           cache-from: type=gha
 
       # 把刚推上去的镜像真跑一遍：能验证 Dockerfile 的启动命令、数据目录初始化和健康接口
