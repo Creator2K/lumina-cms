@@ -1,11 +1,15 @@
+import { HTTPException } from 'hono/http-exception';
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
+import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { initDb } from './db.js';
+import { syncStaff, workRoute } from './work.js';
+import { updateRoute, version } from './routes/updates.js';
+import { get, id, now, run, initDb } from './db.js';
 import { seed } from './seed.js';
-import { requireAuth, type AppEnv } from './auth.js';
+import { hashPassword, requireAuth, type AppEnv } from './auth.js';
 import { authRoute } from './routes/auth.js';
 import { customersRoute } from './routes/customers.js';
 import { catalogRoute } from './routes/catalog.js';
@@ -17,9 +21,20 @@ import { reportsRoute } from './routes/reports.js';
 import { settingsRoute } from './routes/settings.js';
 
 initDb();
-seed();
+// For a new live studio the operator can bootstrap just the owner, without demo records.
+if (process.env.INITIAL_OWNER_PASSWORD && !get('SELECT 1 FROM users LIMIT 1')) {
+  const stamp = now();
+  run(
+    "INSERT INTO users(id,username,name,role,password_hash,created_at,updated_at) VALUES(?,'owner','主理人','owner',?,?,?)",
+    id(),
+    hashPassword(process.env.INITIAL_OWNER_PASSWORD),
+    stamp,
+    stamp,
+  );
+} else if (!get('SELECT 1 FROM users LIMIT 1')) seed();
+syncStaff();
 
-const app = new Hono();
+export const app = new Hono();
 
 app.use('*', async (c, next) => {
   await next();
@@ -29,11 +44,13 @@ app.use('*', async (c, next) => {
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 });
 
-app.get('/api/health', (c) => c.json({ ok: true, version: '0.1.0' }));
+app.get('/api/health', (c) => c.json({ ok: true, version }));
 app.route('/api/auth', authRoute);
 
 const api = new Hono<AppEnv>();
 api.use('*', requireAuth);
+api.route('/updates', updateRoute);
+api.route('/work', workRoute);
 api.route('/customers', customersRoute);
 api.route('/catalog', catalogRoute);
 api.route('/bookings', bookingsRoute);
@@ -51,11 +68,13 @@ if (existsSync(dist)) {
 }
 
 app.onError((error, c) => {
+  if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
   console.error(error);
   return c.json({ error: '服务器开小差了，请稍后重试' }, 500);
 });
 
 const port = Number(process.env.PORT || 8787);
-serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`LUMINA CMS API listening on http://localhost:${info.port}`);
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
+  serve({ fetch: app.fetch, port }, (info) => {
+    console.log(`LUMINA CMS API listening on http://localhost:${info.port}`);
+  });

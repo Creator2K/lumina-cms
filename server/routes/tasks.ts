@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { all, get, id, now, run } from '../db.js';
-import { requireRoles, type AppEnv } from '../auth.js';
+import { allow, type AppEnv } from '../auth.js';
 import { mapTask } from '../mappers.js';
 
 export const tasksRoute = new Hono<AppEnv>();
@@ -21,6 +21,7 @@ function taskQuery(where: string[], params: any[]) {
   ).map(mapTask);
 }
 
+tasksRoute.use('*', allow('tasks'));
 tasksRoute.get('/', (c) => {
   const status = c.req.query('status');
   const assignee = c.req.query('assignee');
@@ -42,10 +43,12 @@ tasksRoute.get('/', (c) => {
   return c.json(taskQuery(where, params));
 });
 
-tasksRoute.post('/', requireRoles('owner', 'receptionist', 'photographer'), async (c) => {
+tasksRoute.post('/', async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body?.title) return c.json({ error: '任务标题不能为空' }, 400);
   const user = c.get('user');
+  if (user.role === 'photographer' && body.assigneeId && body.assigneeId !== user.id)
+    return c.json({ error: '只能创建自己的任务' }, 403);
   const tid = id();
   const stamp = now();
   run(
@@ -75,7 +78,7 @@ tasksRoute.post('/', requireRoles('owner', 'receptionist', 'photographer'), asyn
   return c.json(mapTask(row), 201);
 });
 
-tasksRoute.patch('/:id', requireRoles('owner', 'receptionist', 'photographer'), async (c) => {
+tasksRoute.patch('/:id', async (c) => {
   const taskId = c.req.param('id');
   const task = get<any>('SELECT * FROM tasks WHERE id = ?', taskId);
   if (!task) return c.json({ error: '任务不存在' }, 404);
@@ -85,6 +88,8 @@ tasksRoute.patch('/:id', requireRoles('owner', 'receptionist', 'photographer'), 
   }
   const body = await c.req.json().catch(() => null);
   if (!body) return c.json({ error: '请求内容无效' }, 400);
+  if (user.role === 'photographer' && body.assigneeId && body.assigneeId !== user.id)
+    return c.json({ error: '不能将任务分配给其他员工' }, 403);
   const fields: string[] = [];
   const params: any[] = [];
   const set = (column: string, value: any) => {
@@ -117,7 +122,8 @@ tasksRoute.patch('/:id', requireRoles('owner', 'receptionist', 'photographer'), 
   return c.json(mapTask(row));
 });
 
-tasksRoute.delete('/:id', requireRoles('owner', 'receptionist'), (c) => {
+tasksRoute.delete('/:id', (c) => {
+  if (c.get('user').role === 'photographer') return c.json({ error: '没有删除权限' }, 403);
   run('DELETE FROM tasks WHERE id = ?', c.req.param('id'));
   return c.json({ ok: true });
 });

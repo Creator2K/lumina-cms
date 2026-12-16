@@ -38,6 +38,11 @@ jobs:
       - name: Build (web + server)
         run: pnpm build
 
+      - name: Business workflows
+        run: |
+          node --test scripts/integration.test.mjs
+          python3 -B scripts/test_updater.py
+
       # 用构建产物起一次服务，验证入口路径、自动建库与登录接口
       - name: Smoke test built server
         run: |

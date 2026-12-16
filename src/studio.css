@@ -1,0 +1,446 @@
+/* Scheduling and studio management */
+.detail-stack,
+.updates {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.flexline,
+.day-row,
+.pager,
+.pager form,
+.update-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.flexline,
+.detail-stack,
+.hint,
+.source-bar,
+.day-row {
+  font-size: 12px;
+}
+.flexline {
+  row-gap: 10px;
+}
+.detail-stack {
+  gap: 12px;
+}
+.detail-stack small,
+.project small,
+.updates small,
+.hint,
+.day-row small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.quick-add,
+.stages {
+  display: grid;
+  gap: 8px;
+  align-items: center;
+  grid-template-columns: 125px minmax(0, 1fr) auto;
+}
+.stages {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 9px 0;
+}
+.stages > * {
+  min-width: 0;
+}
+.project {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.project .flexline {
+  margin-top: 10px;
+  gap: 12px;
+}
+.stages button {
+  display: grid;
+  gap: 4px;
+  background: var(--surface-2);
+  color: var(--muted);
+  padding: 8px 2px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+}
+.stages button.current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.stages button.current:enabled:hover {
+  box-shadow: 0 0 0 2px var(--gold);
+}
+.stages button.complete {
+  color: var(--success);
+  background: var(--sage-soft);
+}
+.stages button:disabled {
+  cursor: default;
+}
+.stages small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+}
+.project input,
+.permission-table input,
+.dialog input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+.dropdown-content {
+  max-height: min(420px, 75vh);
+  overflow-y: auto;
+}
+.month-toolbar {
+  margin-bottom: 18px;
+}
+.month-toolbar h2 {
+  font-size: 19px;
+  font-weight: 650;
+}
+.month-toolbar i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 5px;
+}
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  overflow: hidden;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--line);
+  gap: 1px;
+}
+.month-grid header {
+  text-align: center;
+  background: var(--surface-2);
+  font-size: 11px;
+  color: var(--muted);
+  padding: 10px 0;
+}
+.month-grid > div {
+  min-height: 106px;
+  background: var(--surface);
+  padding: 7px;
+}
+.month-grid .date {
+  width: 100%;
+  text-align: left;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 2px 4px;
+}
+.month-grid .selected {
+  background: #fcf4e7;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.month-grid .selected .date {
+  color: var(--accent);
+}
+.month-grid .outside {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.month-grid .slot {
+  text-align: left;
+  display: block;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 6px;
+  border-left: 3px solid currentColor;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  font-size: 11px;
+  font-weight: 650;
+  margin: 4px 0;
+  border-radius: 4px;
+}
+.month-grid .slot:hover {
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.day-row {
+  border-top: 1px solid var(--line);
+  width: 100%;
+  gap: 16px;
+  padding: 14px 0;
+  text-align: left;
+}
+.day-row .badge {
+  margin-left: auto;
+}
+.source-bar {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) 4fr 90px;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.source-bar div,
+.source-bar i {
+  height: 9px;
+  border-radius: 6px;
+  background: var(--surface-3);
+}
+.source-bar i {
+  display: block;
+  background: var(--sage);
+}
+/* Releases */
+.updates .page-header {
+  margin-bottom: 4px;
+}
+.updates .card-head {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 15px;
+}
+.updates .card-head a {
+  color: var(--accent);
+}
+.updates .card:first-of-type {
+  border-color: var(--line-strong);
+}
+.version-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 19px 0;
+}
+.version-grid section {
+  display: grid;
+  gap: 6px;
+  padding: 18px 20px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.version-grid strong {
+  font-size: 26px;
+  color: var(--ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.update-status,
+.updates .hint,
+.updates .warn {
+  padding: 12px 16px;
+  border-radius: 12px;
+  margin-bottom: 16px;
+  background: var(--surface-2);
+  font-size: 12px;
+  justify-content: space-between;
+}
+.update-status.success {
+  background: var(--sage-soft);
+  color: var(--success);
+}
+.update-status.failed,
+.updates .warn {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.release-notes {
+  margin-top: 11px;
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.release-notes p {
+  padding-left: 17px;
+  position: relative;
+}
+.release-notes p::before {
+  content: '•';
+  position: absolute;
+  left: 1px;
+  color: var(--accent);
+}
+.updates details {
+  font-size: 13px;
+  padding: 13px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.updates summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.updates summary::marker {
+  color: var(--accent);
+}
+.pager {
+  padding: 16px;
+  justify-content: flex-end;
+  color: var(--ink-2);
+  font-size: 11px;
+  gap: 5px;
+}
+.updates .pager {
+  padding: 18px 0 0;
+}
+.pager > span {
+  margin-right: auto;
+  color: var(--muted);
+}
+.pager button,
+.pager select,
+.pager input {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.pager button[aria-current],
+.pager button:enabled:hover {
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.pager input {
+  width: 54px;
+}
+.pager button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (max-width: 760px) {
+  .month-grid > div {
+    min-height: 78px;
+    padding: 1px;
+  }
+  .month-grid .date {
+    padding: 5px 2px;
+    font-size: 11px;
+  }
+  .month-grid .slot {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 9px;
+    padding: 3px 1px;
+    border-left-width: 2px;
+  }
+  .month-grid .date small {
+    display: none;
+  }
+  .month-toolbar {
+    gap: 5px;
+  }
+  .month-toolbar .flexline {
+    width: 100%;
+  }
+  .month-toolbar h2 {
+    font-size: 15px;
+  }
+  .quick-add {
+    grid-template-columns: 90px minmax(0, 1fr) auto;
+  }
+  .dialog .stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .version-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .version-grid section {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  .version-grid strong {
+    font-size: 20px;
+    margin-left: auto;
+  }
+  .version-grid small {
+    width: 100%;
+  }
+  .pager {
+    justify-content: center;
+  }
+  .pager > span {
+    width: 100%;
+    text-align: center;
+  }
+  .day-row {
+    gap: 7px;
+  }
+  .settings-grid > * {
+    min-width: 0;
+  }
+  .page-actions {
+    max-width: 100%;
+  }
+}
+
+.finance-grid > *,
+.dashboard-grid > *,
+.detail-grid > *,
+.report-grid > *,
+.dashboard-stack > * {
+  min-width: 0;
+}
+.dashboard-stack:empty {
+  display: none;
+}
+.dashboard-grid:has(.dashboard-stack:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.month-grid .slot {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1040px) {
+  .finance-grid,
+  .detail-grid,
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .month-grid .slot {
+    font-size: 10px;
+  }
+  .month-grid .slot time {
+    display: block;
+  }
+  .finance-grid .card {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .dialog .form-grid > *,
+  .field,
+  .dialog .form-grid input,
+  .dialog .form-grid select {
+    min-width: 0;
+  }
+  .dialog .form-grid .span-2 {
+    flex-wrap: wrap;
+  }
+  .page .dashboard-hero .hero-quick {
+    flex-wrap: wrap;
+  }
+  .mobile-nav {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: 1fr;
+  }
+}

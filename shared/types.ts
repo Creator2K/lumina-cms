@@ -1,21 +1,19 @@
 export type Role = 'owner' | 'receptionist' | 'photographer';
 
-export type BookingStatus =
-  | 'pending'
-  | 'confirmed'
-  | 'deposit_paid'
-  | 'completed'
-  | 'cancelled'
-  | 'no_show';
+export type BookingStatus = 'pending' | 'confirmed' | 'deposit_paid' | 'completed' | 'cancelled' | 'no_show';
 
 export type OrderStatus = 'pending' | 'partial' | 'paid' | 'refunded' | 'cancelled';
-export type PaymentMethod = 'wechat' | 'alipay' | 'cash' | 'bank' | 'card';
+export type PaymentMethod = 'wechat' | 'alipay' | 'cash' | 'bank' | 'card' | 'wallet';
 export type PaymentKind = 'deposit' | 'balance' | 'recharge' | 'refund';
 export type TaskStatus = 'todo' | 'doing' | 'done';
 export type TaskPriority = 'low' | 'normal' | 'high';
 
 export interface User {
   id: string;
+  job?: string;
+  rate?: number;
+  access?: Access;
+  widgets?: string[];
   username: string;
   name: string;
   role: Role;
@@ -99,6 +97,7 @@ export interface Resource {
 
 export interface Booking {
   id: string;
+  category?: string;
   bookingNo: string;
   customerId: string;
   title: string;
@@ -240,6 +239,8 @@ export interface DashboardData {
 }
 
 export interface ReportData {
+  commissions: Commission[];
+  sources: { name: string; count: number }[];
   range: { from: string; to: string };
   summary: {
     revenueCents: number;
@@ -261,3 +262,49 @@ export interface ApiError {
   error: string;
   detail?: string;
 }
+
+export type Access = Record<
+  'clients' | 'editClients' | 'cards' | 'catalog' | 'schedule' | 'allBookings' | 'tasks' | 'finance' | 'reports' | 'export',
+  boolean
+>;
+export interface Commission {
+  orderNo: string;
+  project: string;
+  name: string;
+  job: string;
+  rate: number;
+  net: number;
+  share: number;
+}
+export type Category = { name: string; color: string; internal: boolean };
+export type Project = {
+  id: string;
+  title: string;
+  bookingId: string;
+  startAt: string;
+  orderNo: string;
+  stage: number;
+  owners: string[];
+  names: string[];
+  completed: string[];
+};
+export type Release = { version: string; date: string; notes: string; url?: string };
+export type UpdateInfo = {
+  current: string;
+  revision: string;
+  builtAt: string;
+  latest: string;
+  checkedAt: string;
+  previous: string;
+  enabled: boolean;
+  available: boolean;
+  message: string;
+  state: string;
+  error: string;
+  url: string;
+  featured: Release;
+  history: Release[];
+  page: number;
+  total: number;
+  size: number;
+};

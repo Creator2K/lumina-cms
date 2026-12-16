@@ -1,7 +1,7 @@
 {
   "name": "lumina-studio-cms",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -15,6 +15,7 @@
     "db:seed": "tsx server/seed.ts",
     "db:reset": "tsx server/reset.ts",
     "backup": "node scripts/backup.mjs",
+    "test": "node --test scripts/integration.test.mjs",
     "test:smoke": "node scripts/smoke.mjs",
     "typecheck": "tsc --noEmit"
   },

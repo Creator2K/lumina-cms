@@ -1,11 +1,26 @@
 import { Hono } from 'hono';
-import { all, get, id, now, run } from '../db.js';
-import { requireRoles, type AppEnv } from '../auth.js';
+import { check } from '../work.js';
+import { insertLedger } from '../repo.js';
+import { all, transaction, businessNo, get, id, now, run } from '../db.js';
+import { allow, type AppEnv } from '../auth.js';
 import { mapCustomer, mapFollowup, mapLedger, mapMemberCard, mapOrder } from '../mappers.js';
-import { customerWithStats, listBookings } from '../repo.js';
+import { customerWithStats, listBookings, visibleBooking } from '../repo.js';
 
 export const customersRoute = new Hono<AppEnv>();
 
+customersRoute.use('*', allow('clients'));
+customersRoute.get('/statement', allow('export'), (c) => {
+  const cid = c.req.query('customerId');
+  return c.json(
+    all(
+      `SELECT c.name,l.amount_cents AS amount,l.balance_after_cents AS balance,l.count_delta AS delta,l.count_after AS remaining,l.entry_type AS kind,l.created_at AS time,l.note,
+ (SELECT group_concat(name,'、') FROM order_items i WHERE i.order_id=l.order_id) AS item
+ FROM ledger_entries l JOIN customers c ON c.id=l.customer_id WHERE (?='' OR l.customer_id=?) ORDER BY l.created_at DESC,l.rowid DESC`,
+      cid || '',
+      cid || '',
+    ),
+  );
+});
 customersRoute.get('/', (c) => {
   const q = (c.req.query('search') || '').trim();
   const level = c.req.query('level') || '';
@@ -74,39 +89,48 @@ customersRoute.get('/:id', (c) => {
   return c.json({
     customer: mapCustomer(row),
     cards,
-    bookings: listBookings({ customerId: row.id }),
-    orders,
+    bookings: listBookings({
+      userId: c.get('user').access?.allBookings ? undefined : c.get('user').id,
+      customerId: row.id,
+    }).map((b) => visibleBooking(b, c.get('user'))),
+    orders: c.get('user').access?.finance ? orders : [],
     followups,
     ledger,
   });
 });
 
-customersRoute.post('/', requireRoles('owner', 'receptionist'), async (c) => {
+customersRoute.post('/', allow('editClients'), async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body?.name || !body?.phone) return c.json({ error: '姓名和手机号不能为空' }, 400);
   const cid = id();
   const stamp = now();
-  run(
-    `INSERT INTO customers (id, name, phone, wechat, gender, birthday, source, level, tags, notes, last_visit_at, created_at, updated_at)
+  const amount = body.initialCents ?? 0;
+  check(Number.isSafeInteger(amount) && amount >= 0, '首次充值金额无效');
+  check(!amount || c.get('user').access?.cards, '没有充值权限', 403);
+  transaction(() => {
+    run(
+      `INSERT INTO customers (id, name, phone, wechat, gender, birthday, source, level, tags, notes, last_visit_at, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-    cid,
-    String(body.name).trim(),
-    String(body.phone).trim(),
-    body.wechat || null,
-    body.gender || null,
-    body.birthday || null,
-    body.source || null,
-    body.level === 'vip' ? 'vip' : 'normal',
-    JSON.stringify(Array.isArray(body.tags) ? body.tags : []),
-    body.notes || null,
-    stamp,
-    stamp,
-  );
+      cid,
+      String(body.name).trim(),
+      String(body.phone).trim(),
+      body.wechat || null,
+      body.gender || null,
+      body.birthday || null,
+      body.source || null,
+      body.level === 'vip' ? 'vip' : 'normal',
+      JSON.stringify(Array.isArray(body.tags) ? body.tags : []),
+      body.notes || null,
+      stamp,
+      stamp,
+    );
+    if (amount) openWallet(cid, amount, body.method, c.get('user').id);
+  });
   const row = customerWithStats(cid);
   return c.json(mapCustomer(row!), 201);
 });
 
-customersRoute.patch('/:id', requireRoles('owner', 'receptionist'), async (c) => {
+customersRoute.patch('/:id', allow('editClients'), async (c) => {
   const customerId = c.req.param('id');
   const existing = get<any>('SELECT * FROM customers WHERE id = ?', customerId);
   if (!existing) return c.json({ error: '客户不存在' }, 404);
@@ -134,7 +158,7 @@ customersRoute.patch('/:id', requireRoles('owner', 'receptionist'), async (c) =>
   return c.json(mapCustomer(customerWithStats(customerId)!));
 });
 
-customersRoute.post('/:id/followups', requireRoles('owner', 'receptionist', 'photographer'), async (c) => {
+customersRoute.post('/:id/followups', allow('editClients'), async (c) => {
   const customerId = c.req.param('id');
   const customer = get('SELECT id FROM customers WHERE id = ?', customerId);
   if (!customer) return c.json({ error: '客户不存在' }, 404);
@@ -159,4 +183,61 @@ customersRoute.post('/:id/followups', requireRoles('owner', 'receptionist', 'pho
     fid,
   );
   return c.json(mapFollowup(row!), 201);
+});
+
+function openWallet(cid: string, amount: number, method: string, uid: string) {
+  check(Number.isSafeInteger(amount) && amount > 0, '充值金额必须为正数');
+  check(get('SELECT id FROM customers WHERE id=?', cid), '客户不存在');
+  check(
+    !get("SELECT 1 FROM member_cards WHERE customer_id=? AND card_type_id='studio-wallet'", cid),
+    '已有储值账户，请重新选择',
+    409,
+  );
+  const stamp = now(),
+    typeId = 'studio-wallet',
+    cardId = id(),
+    paymentId = id();
+  check(['wechat', 'alipay', 'cash', 'bank', 'card'].includes(method), '请选择充值方式');
+  run(
+    "INSERT OR IGNORE INTO card_types(id,name,kind,validity_days,created_at) VALUES(?,'会员储值账户','stored_value',0,?)",
+    typeId,
+    stamp,
+  );
+  run(
+    'INSERT INTO member_cards(id,card_no,customer_id,card_type_id,balance_cents,issued_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
+    cardId,
+    'VIP-' + cardId.slice(0, 12),
+    cid,
+    typeId,
+    amount,
+    stamp,
+    stamp,
+    stamp,
+  );
+  run(
+    "INSERT INTO payments(id,payment_no,customer_id,amount_cents,method,kind,paid_at,received_by,created_at) VALUES(?,?,?,?,?,'recharge',?,?,?)",
+    paymentId,
+    businessNo('PAY'),
+    cid,
+    amount,
+    method,
+    stamp,
+    uid,
+    stamp,
+  );
+  insertLedger({
+    customerId: cid,
+    cardId,
+    paymentId,
+    entryType: 'recharge',
+    amountCents: amount,
+    balanceAfterCents: amount,
+    createdBy: uid,
+    note: '首次充值',
+  });
+}
+customersRoute.post('/:id/wallet', allow('cards'), async (c) => {
+  const b = await c.req.json().catch(() => null);
+  transaction(() => openWallet(c.req.param('id'), b?.amountCents, b?.method, c.get('user').id));
+  return c.json({ ok: true }, 201);
 });

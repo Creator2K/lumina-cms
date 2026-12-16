@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgePlus, CreditCard, Package as PackageIcon, Plus, Sparkles } from 'lucide-react';
+import { BadgePlus, CreditCard, Plus, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { Badge, Button, Card, Field, Input, Modal, PageLoader, Select, Tabs, Textarea } from '@/components/ui';
@@ -86,7 +86,7 @@ export function CatalogPage() {
       ) : (
         cardsLoading ? <PageLoader /> : (
           <div className="catalog-grid">
-            {cardTypes.map((card) => (
+            {cardTypes.filter(c=>c.id!=="studio-wallet").map((card) => (
               <Card className="card-pad card-hover" key={card.id} style={{ minHeight: 210, display: 'flex', flexDirection: 'column' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div>
@@ -140,7 +140,18 @@ function NewPackageModal({ open, onOpenChange, onSubmit, saving, initial }: { op
     <Modal open={open} onOpenChange={onOpenChange} title={initial ? '编辑拍摄套餐' : '新增拍摄套餐'} subtitle="一个套餐就是一次完整服务的承诺。" footer={<><Button variant="ghost" onClick={() => onOpenChange(false)}>取消</Button><Button variant="primary" disabled={saving} onClick={() => onSubmit({ name: form.name, category: form.category, priceCents: Math.round(Number(form.price || 0) * 100), description: form.description, color: form.color, items: form.items.split('\n').filter(Boolean).map((line) => ({ name: line.split(/[×x]/)[0].trim(), qty: Number(line.split(/[×x]/)[1] || 1) })) })}>{saving ? '保存中…' : initial ? '保存修改' : '创建套餐'}</Button></>}>
       <div className="form-grid">
         <Field label="套餐名称" required><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="例如：「初见」轻奢写真" /></Field>
-        <Field label="分类"><Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{['个人写真', '情侣', '家庭', '婚纱', '商务', '亲子'].map((item) => <option key={item}>{item}</option>)}</Select></Field>
+        <Field label="分类">
+          <Input
+            list="package-categories"
+            value={form.category}
+            onChange={(e) => setForm({ ...form, category: e.target.value })}
+          />
+          <datalist id="package-categories">
+            {['个人写真', '情侣', '家庭', '婚纱', '商务', '亲子'].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </datalist>
+        </Field>
         <Field label="价格（元）"><Input type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></Field>
         <Field label="主题色"><Input type="color" value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })} style={{ padding: 5 }} /></Field>
         <Field label="套餐说明" className="span-2"><Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="一句话说清楚这个套餐适合谁。" /></Field>

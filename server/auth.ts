@@ -2,7 +2,9 @@ import type { Context, MiddlewareHandler, Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { addDays } from 'date-fns';
-import { all, get, id, now, run } from './db.js';
+import { defaults, jobName, defaultWidgets } from '../shared/options.js';
+import type { Access } from '../shared/types.js';
+import { getSetting, all, get, id, now, run } from './db.js';
 import type { Role, User } from '../shared/types.js';
 
 export const SESSION_COOKIE = 'lumina_session';
@@ -63,9 +65,16 @@ export function clearSessionCookie(c: Context) {
 }
 
 function rowToUser(row: any): SessionUser {
+  const job = row.job || jobName(row.role);
+  const config = getSetting<any>('permissions', {});
+  const access = { ...defaults(row.role), ...(row.role === 'owner' ? {} : config.roles?.[row.role]) };
+  if (!access.clients) access.editClients = access.cards = false;
   return {
     id: row.id,
     username: row.username,
+    job,
+    access,
+    widgets: config.widgets?.[job] || defaultWidgets(row.role),
     name: row.name,
     role: row.role as Role,
     phone: row.phone,
@@ -119,19 +128,15 @@ export function requireRoles(...roles: Role[]): MiddlewareHandler<AppEnv> {
   };
 }
 
-export function canWriteCustomers(role: Role) {
-  return role === 'owner' || role === 'receptionist';
-}
-
-export function canManageFinance(role: Role) {
-  return role === 'owner' || role === 'receptionist';
-}
-
-export function canManageSettings(role: Role) {
-  return role === 'owner';
+export function allow(key: keyof Access): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (!c.get('user').access?.[key]) return c.json({ error: '当前账号无此权限' }, 403);
+    await next();
+  };
 }
 
 export function listActiveUsers(): SessionUser[] {
-  return all<any>('SELECT * FROM users WHERE active = 1 ORDER BY CASE role WHEN \'owner\' THEN 0 WHEN \'receptionist\' THEN 1 ELSE 2 END, created_at')
-    .map(rowToUser);
+  return all<any>(
+    "SELECT * FROM users WHERE active = 1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'receptionist' THEN 1 ELSE 2 END, created_at",
+  ).map(rowToUser);
 }

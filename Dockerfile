@@ -11,6 +11,9 @@ RUN pnpm build
 FROM node:24-alpine AS runner
 RUN apk add --no-cache su-exec
 WORKDIR /app
+ARG BUILD_SHA
+ARG BUILD_DATE
+ENV BUILD_SHA=$BUILD_SHA BUILD_DATE=$BUILD_DATE
 ENV NODE_ENV=production
 ENV PORT=8787
 ENV DATA_DIR=/app/data

@@ -99,6 +99,7 @@ export function mapResource(row: any): Resource {
 export function mapBooking(row: any, resources: Resource[] = []): Booking {
   return {
     id: row.id,
+    category: row.category,
     bookingNo: row.booking_no,
     customerId: row.customer_id,
     title: row.title,

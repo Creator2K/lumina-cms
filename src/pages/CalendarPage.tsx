@@ -1,459 +1,568 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { addDays, addMinutes, format, parseISO, startOfWeek } from 'date-fns';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, MapPin, Plus, Users } from 'lucide-react';
+import {
+  addDays,
+  addMinutes,
+  format,
+  parseISO,
+  startOfWeek,
+  addMonths,
+  startOfMonth,
+  endOfMonth,
+  endOfWeek,
+  eachDayOfInterval,
+} from 'date-fns';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, ApiError } from '@/lib/api';
-import { Avatar, Badge, Button, Card, Drawer, Field, Input, Modal, PageLoader, Select, StatusBadge, Textarea } from '@/components/ui';
+import { api } from '@/lib/api';
+import { Button, Card, CardHead, Field, Input, Modal, PageLoader, Select, StatusBadge, Textarea } from '@/components/ui';
 import { BOOKING_STATUS, BOOKING_TYPE, formatDate, formatTime, money } from '@/lib/format';
-import type { Booking, Customer, Resource } from '@shared/types';
+import type { Booking, Customer, Resource, Category, Package } from '@shared/types';
 
-const SLOT_HEIGHT = 64;
-const START_HOUR = 9;
-const END_HOUR = 21;
-
-const STATUS_STYLE: Record<string, { color: string; bg: string }> = {
-  pending: { color: '#B98532', bg: '#F8EDD7' },
-  confirmed: { color: '#5B7A92', bg: '#E7EFF4' },
-  deposit_paid: { color: '#5F7D5B', bg: '#E7EFE2' },
-  completed: { color: '#7B7468', bg: '#EFEAE0' },
-  cancelled: { color: '#A34A42', bg: '#F7E4E1' },
-  no_show: { color: '#A34A42', bg: '#F7E4E1' },
-};
-
-function minutesSinceStart(value: string) {
-  const date = parseISO(value.replace(' ', 'T'));
-  return date.getHours() * 60 + date.getMinutes() - START_HOUR * 60;
-}
-
-function durationMinutes(start: string, end: string) {
-  return (parseISO(end.replace(' ', 'T')).getTime() - parseISO(start.replace(' ', 'T')).getTime()) / 60000;
-}
-
+import { useAuth } from '@/contexts/auth';
+import { Owners, Progress, useProjects } from '@/components/Projects';
+const dayKey = (d: Date) => format(d, 'yyyy-MM-dd');
+type Options = { categories: Category[]; types: string[] };
 export function CalendarPage() {
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedDate, setSelectedDate] = React.useState(() => new Date());
-  const [resourceFilter, setResourceFilter] = React.useState<'all' | 'photographer' | 'studio'>('all');
-  const [selectedBooking, setSelectedBooking] = React.useState<Booking | null>(null);
-  const [newOpen, setNewOpen] = React.useState(searchParams.get('new') === '1');
-
-  React.useEffect(() => {
-    if (searchParams.get('new') === '1') setNewOpen(true);
-  }, [searchParams]);
-
-  const weekStart = startOfWeek(selectedDate, { weekStartsOn: 1 });
-  const weekEnd = addDays(weekStart, 7);
-  const from = `${format(weekStart, 'yyyy-MM-dd')} 00:00:00`;
-  const to = `${format(weekEnd, 'yyyy-MM-dd')} 00:00:00`;
-
-  const { data: bookings = [], isLoading } = useQuery<Booking[]>({
-    queryKey: ['bookings', from, to],
-    queryFn: () => api.get(`/bookings?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  const { user } = useAuth(),
+    cache = useQueryClient(),
+    navigate = useNavigate();
+  const a = user?.access;
+  const [params, setParams] = useSearchParams();
+  const [day, setDay] = React.useState(() => new Date());
+  const [focus, setFocus] = React.useState('');
+  const [staff, setStaff] = React.useState('');
+  const [adding, setAdding] = React.useState(params.has('new'));
+  const [manage, setManage] = React.useState(false);
+  const [category, setCategory] = React.useState<Category>({ name: '', color: '#657a8c', internal: true });
+  const start = startOfWeek(startOfMonth(day), { weekStartsOn: 1 }),
+    end = endOfWeek(endOfMonth(day), { weekStartsOn: 1 });
+  const days = eachDayOfInterval({ start, end });
+  const range = '?from=' + dayKey(start) + '&to=' + dayKey(addDays(end, 1));
+  const { data: options = { categories: [], types: [] } } = useQuery<Options>({
+    queryKey: ['schedule-options'],
+    queryFn: () => api.get('/bookings/options'),
   });
   const { data: resources = [] } = useQuery<Resource[]>({
     queryKey: ['resources'],
     queryFn: () => api.get('/catalog/resources'),
   });
-  const { data: customers = [] } = useQuery<Customer[]>({
-    queryKey: ['customers-for-select'],
-    queryFn: () => api.get('/customers'),
+  const { data: projects = [] } = useProjects();
+  const query = useQuery<Booking[]>({
+    queryKey: ['bookings', range],
+    queryFn: async () =>
+      (await Promise.all([api.get<Booking[]>('/bookings' + range), api.get<Booking[]>('/bookings/events' + range)]))
+        .flat()
+        .sort((x, y) => x.startAt.localeCompare(y.startAt)),
   });
-
-  const visibleResources = resources.filter((resource) => {
-    if (resource.type === 'makeup') return false;
-    if (resourceFilter === 'all') return true;
-    return resource.type === resourceFilter;
-  });
-
-  const dayBookings = bookings.filter((booking) => booking.startAt.slice(0, 10) === format(selectedDate, 'yyyy-MM-dd'));
-  const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
-  const hours = Array.from({ length: END_HOUR - START_HOUR }, (_, index) => START_HOUR + index);
-
-  const openNew = () => {
-    setNewOpen(true);
-    setSearchParams({ new: '1' }, { replace: true });
+  const list = (query.data || []).filter((b) => !staff || b.resources?.some((r) => r.id === staff));
+  const forDay = (d: Date) => list.filter((b) => b.startAt < dayKey(addDays(d, 1)) && b.endAt > dayKey(d) + ' 00:00:00');
+  const active = list.find((b) => b.id === focus);
+  const project = projects.find((p) => p.bookingId === focus);
+  const refresh = () => {
+    void cache.invalidateQueries();
   };
-  const closeNew = (open: boolean) => {
-    setNewOpen(open);
-    if (!open) setSearchParams({}, { replace: true });
-  };
-
-  const updateStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) => api.patch<Booking>(`/bookings/${id}`, { status }),
-    onSuccess: (booking) => {
-      toast.success('预约状态已更新');
-      setSelectedBooking(booking);
-      queryClient.invalidateQueries({ queryKey: ['bookings'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  const save = useMutation({
+    mutationFn: async (status: string) =>
+      status === 'remove' ? api.delete('/bookings/events/' + focus) : api.patch('/bookings/' + focus, { status }),
+    onSuccess: () => {
+      setFocus('');
+      refresh();
+      toast.success('已更新档期');
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (e: Error) => toast.error(e.message),
   });
-
+  const saveCategory = useMutation({
+    mutationFn: () => api.post('/bookings/categories', category),
+    onSuccess: () => {
+      refresh();
+      setManage(false);
+      toast.success('分类已保存');
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const color = (b: Booking) =>
+    b.status === 'cancelled' ? '#958b7a' : options.categories.find((c) => c.name === b.category)?.color || '#39845c';
+  const open = (b: Booking) => {
+    setDay(parseISO(b.startAt));
+    setFocus(b.id);
+  };
+  const close = () => {
+    setAdding(false);
+    setParams({}, { replace: true });
+  };
   return (
     <div className="page">
       <div className="page-header">
         <div>
-          <div className="eyebrow">Studio Schedule</div>
+          <div className="eyebrow">Studio calendar</div>
           <h1 className="page-title">档期日历</h1>
-          <p className="page-subtitle">按摄影师与影棚查看当天安排，冲突会在创建时自动拦截。</p>
         </div>
         <div className="page-actions">
-          <Button variant="secondary" size="sm" icon={<CalendarDays size={14} />} onClick={() => setSelectedDate(new Date())}>今天</Button>
-          <Button variant="primary" icon={<Plus size={15} />} onClick={openNew}>新增预约</Button>
+          {a?.schedule && (
+            <>
+              <Button
+                onClick={() => {
+                  setCategory({ name: '', internal: true, color: '#657a8c' });
+                  setManage(true);
+                }}
+              >
+                分类与颜色
+              </Button>
+              <Button variant="primary" icon={<Plus size={15} />} onClick={() => setAdding(true)}>
+                新增预约
+              </Button>
+            </>
+          )}
         </div>
       </div>
-
-      <div className="calendar-shell">
-        <div className="calendar-toolbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <button className="icon-btn" onClick={() => setSelectedDate(addDays(selectedDate, -7))} aria-label="上一周"><ChevronLeft size={17} /></button>
-            <button className="icon-btn" onClick={() => setSelectedDate(addDays(selectedDate, 7))} aria-label="下一周"><ChevronRight size={17} /></button>
-          </div>
-          <div className="day-strip">
-            {days.map((day) => {
-              const dayKey = format(day, 'yyyy-MM-dd');
-              const count = bookings.filter((booking) => booking.startAt.slice(0, 10) === dayKey && booking.status !== 'cancelled').length;
-              const active = dayKey === format(selectedDate, 'yyyy-MM-dd');
-              return (
-                <button
-                  key={dayKey}
-                  className={`day-pill ${active ? 'active' : ''} ${count ? 'has-booking' : ''}`}
-                  onClick={() => setSelectedDate(day)}
-                >
-                  <span className="dow">{['一', '二', '三', '四', '五', '六', '日'][days.indexOf(day)]}</span>
-                  <span className="dom">{format(day, 'd')}</span>
-                  <span className="count" />
-                </button>
-              );
-            })}
-          </div>
-          <div className="tabs">
-            {[
-              { value: 'all', label: '全部' },
-              { value: 'photographer', label: '摄影师' },
-              { value: 'studio', label: '影棚' },
-            ].map((item) => (
-              <button
-                key={item.value}
-                className={`tab ${resourceFilter === item.value ? 'active' : ''}`}
-                onClick={() => setResourceFilter(item.value as any)}
-              >
-                {item.label}
-              </button>
+      <Card className="card-pad">
+        <div className="flexline month-toolbar">
+          <button className="icon-btn" aria-label="上月" onClick={() => setDay(addMonths(day, -1))}>
+            <ChevronLeft size={18} />
+          </button>
+          <h2>{format(day, 'yyyy 年 M 月')}</h2>
+          <button className="icon-btn" aria-label="下月" onClick={() => setDay(addMonths(day, 1))}>
+            <ChevronRight size={18} />
+          </button>
+          <Button size="sm" onClick={() => setDay(new Date())}>
+            今天
+          </Button>
+          <Select aria-label="筛选人员场地" style={{ width: 150 }} value={staff} onChange={(e) => setStaff(e.target.value)}>
+            <option value="">全部人员 / 场地</option>
+            {resources.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </Select>
+          <div className="flexline" style={{ marginLeft: 'auto' }}>
+            {options.categories.map((c) => (
+              <span key={c.name}>
+                <i style={{ background: c.color }} />
+                {c.name}
+              </span>
             ))}
           </div>
         </div>
-
-        <div className="calendar-legend">
-          {Object.entries(STATUS_STYLE).filter(([key]) => ['pending', 'confirmed', 'deposit_paid', 'completed'].includes(key)).map(([key, style]) => (
-            <span className="legend-item" key={key}>
-              <span className="legend-dot" style={{ background: style.color }} />
-              {BOOKING_STATUS[key]?.label}
-            </span>
-          ))}
-          <span style={{ marginLeft: 'auto' }}>{format(selectedDate, 'yyyy 年 M 月 d 日')} · {dayBookings.filter((b) => b.status !== 'cancelled').length} 组</span>
-        </div>
-
-        {isLoading ? <PageLoader /> : (
-          <div className="calendar-board">
-            <div
-              className="calendar-grid"
-              style={{ ['--cols' as any]: visibleResources.length || 1 }}
-            >
-              <div className="calendar-head corner" style={{ height: 52 }}>时间</div>
-              {visibleResources.map((resource) => (
-                <div className="calendar-head" key={resource.id}>
-                  <span className="head-dot" style={{ background: resource.color }} />
-                  {resource.name}
-                </div>
-              ))}
-              <div className="calendar-time-col">
-                {hours.map((hour) => (
-                  <div className="calendar-time" key={hour} style={{ height: SLOT_HEIGHT }}>{String(hour).padStart(2, '0')}:00</div>
+        {query.isLoading ? (
+          <PageLoader />
+        ) : query.isError ? (
+          <Button onClick={() => query.refetch()}>档期加载失败，重试</Button>
+        ) : (
+          <div className="month-grid">
+            {Array.from('一二三四五六日').map((s) => (
+              <header key={s}>周{s}</header>
+            ))}
+            {days.map((d) => (
+              <div
+                className={
+                  (d.getMonth() !== day.getMonth() ? 'outside ' : '') + (dayKey(d) === dayKey(day) ? 'selected' : '')
+                }
+                key={dayKey(d)}
+              >
+                <button className="date" aria-label={dayKey(d)} onClick={() => setDay(d)}>
+                  {d.getDate()}
+                  {dayKey(d) === dayKey(new Date()) && <small> 今</small>}
+                </button>
+                {forDay(d).map((b) => (
+                  <button
+                    className="slot"
+                    key={b.id}
+                    title={b.title}
+                    style={{ color: color(b), textDecoration: b.status === 'cancelled' ? 'line-through' : '' }}
+                    onClick={() => open(b)}
+                  >
+                    <time>{formatTime(b.startAt)}</time> {b.title}
+                  </button>
                 ))}
               </div>
-              {visibleResources.map((resource) => {
-                const resourceBookings = dayBookings.filter((booking) =>
-                  booking.status !== 'cancelled' && (booking.resources || []).some((item) => item.id === resource.id),
-                );
-                return (
-                  <div className="calendar-col" key={resource.id} style={{ height: hours.length * SLOT_HEIGHT }}>
-                    {hours.map((hour) => (
-                      <React.Fragment key={hour}>
-                        <div className="calendar-cell" style={{ height: SLOT_HEIGHT / 2 }} />
-                        <div className="calendar-cell half" style={{ height: SLOT_HEIGHT / 2 }} />
-                      </React.Fragment>
-                    ))}
-                    {resourceBookings.map((booking) => {
-                      const top = Math.max(0, minutesSinceStart(booking.startAt));
-                      const height = Math.max(30, durationMinutes(booking.startAt, booking.endAt));
-                      const style = STATUS_STYLE[booking.status] || STATUS_STYLE.confirmed;
-                      return (
-                        <button
-                          key={booking.id}
-                          className="booking-block"
-                          style={{
-                            top: (top / 60) * SLOT_HEIGHT + 2,
-                            height: (height / 60) * SLOT_HEIGHT - 4,
-                            ['--block-color' as any]: style.color,
-                            ['--block-bg' as any]: style.bg,
-                          }}
-                          onClick={() => setSelectedBooking(booking)}
-                        >
-                          <span className="b-time">{formatTime(booking.startAt)} – {formatTime(booking.endAt)}</span>
-                          <span className="b-title">{booking.title}</span>
-                          <span className="b-customer">{booking.customer?.name} · {booking.status === 'deposit_paid' ? '已付定金' : BOOKING_STATUS[booking.status]?.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
+            ))}
           </div>
         )}
-      </div>
-
-      <BookingDrawer
-        booking={selectedBooking}
-        onClose={() => setSelectedBooking(null)}
-        onStatus={(status) => selectedBooking && updateStatus.mutate({ id: selectedBooking.id, status })}
-        onOpenCustomer={(id) => navigate(`/customers/${id}`)}
-      />
-
-      <NewBookingModal
-        open={newOpen}
-        onOpenChange={closeNew}
-        customers={customers}
-        resources={resources}
-        defaultDate={format(selectedDate, 'yyyy-MM-dd')}
-        onCreated={() => {
-          queryClient.invalidateQueries({ queryKey: ['bookings'] });
-          queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-          closeNew(false);
-        }}
-      />
+      </Card>
+      <Card className="card-pad" style={{ marginTop: 16 }}>
+        <CardHead
+          title={format(day, 'M 月 d 日') + ' · 当日安排'}
+          action={
+            a?.schedule ? (
+              <Button size="sm" onClick={() => setAdding(true)}>
+                添加安排
+              </Button>
+            ) : null
+          }
+        />
+        {!forDay(day).length && <small>当天暂无安排</small>}
+        {forDay(day).map((b) => (
+          <button className="day-row" key={b.id} onClick={() => open(b)}>
+            <b style={{ color: color(b) }}>
+              {formatTime(b.startAt)} – {formatTime(b.endAt)}　{b.category}
+            </b>
+            <span>
+              {b.title} · {b.customer?.name || b.location}
+            </span>
+            <small>{b.resources?.map((r) => r.name).join('、')}</small>
+            <StatusBadge map={BOOKING_STATUS} status={b.status} />
+          </button>
+        ))}
+      </Card>
+      {adding && (
+        <NewBooking
+          day={dayKey(day)}
+          options={options}
+          resources={resources}
+          cid={params.get('customerId') || ''}
+          close={close}
+          done={(d) => {
+            setDay(parseISO(d));
+            setStaff('');
+            refresh();
+            close();
+          }}
+        />
+      )}
+      <Modal
+        open={manage}
+        onOpenChange={setManage}
+        title="档期分类与颜色"
+        subtitle="选择已有分类修改颜色，或输入新名称添加分类。"
+        footer={
+          <Button variant="primary" disabled={saveCategory.isPending} onClick={() => saveCategory.mutate()}>
+            保存分类
+          </Button>
+        }
+      >
+        <div className="flexline">
+          {options.categories.map((c) => (
+            <Button size="sm" key={c.name} onClick={() => setCategory(c)}>
+              {c.name}
+            </Button>
+          ))}
+        </div>
+        <div className="form-grid">
+          <Field label="分类名称">
+            <Input value={category.name} onChange={(e) => setCategory({ ...category, name: e.target.value })} />
+          </Field>
+          <Field label="颜色">
+            <Input
+              type="color"
+              value={category.color}
+              onChange={(e) => setCategory({ ...category, color: e.target.value })}
+            />
+          </Field>
+          <label className="span-2">
+            <input
+              type="checkbox"
+              disabled={options.categories.some((c) => c.name === category.name)}
+              checked={category.internal}
+              onChange={(e) => setCategory({ ...category, internal: e.target.checked })}
+            />{' '}
+            人员安排，无需客户和订单
+          </label>
+        </div>
+      </Modal>
+      {active && (
+        <Modal
+          open
+          onOpenChange={() => setFocus('')}
+          title={active.title}
+          subtitle={
+            active.category +
+            ' · ' +
+            formatDate(active.startAt) +
+            ' ' +
+            formatTime(active.startAt) +
+            ' – ' +
+            formatTime(active.endAt)
+          }
+        >
+          <div className="detail-stack">
+            <div>
+              {active.resources?.map((r) => r.name).join('、')}　{active.location}
+            </div>
+            {active.customer && (
+              <div>
+                {active.customer.name}　{active.customer.phone}　{BOOKING_TYPE[active.type] || active.type}
+                {a?.finance && (
+                  <p>
+                    订单 {money(active.totalCents)}　定金 {money(active.depositCents)}　已收 {money(active.paidCents)}
+                  </p>
+                )}
+              </div>
+            )}
+            <p>{active.notes}</p>
+            {project && <Progress p={project} />}
+            <div className="flexline">
+              {active.customerId && a?.clients && (
+                <Button onClick={() => navigate('/customers/' + active.customerId)}>客户详情</Button>
+              )}
+              {active.customerId && a?.finance && active.status !== 'cancelled' && (
+                <Button variant="primary" onClick={() => navigate('/finance?bookingId=' + active.id)}>
+                  关联订单 / 收款
+                </Button>
+              )}
+              {a?.schedule && active.status !== 'cancelled' && (
+                <>
+                  {active.status === 'pending' && active.customerId && (
+                    <Button onClick={() => save.mutate('confirmed')}>确认预约</Button>
+                  )}
+                  {active.customerId && !project && active.status !== 'completed' && (
+                    <Button onClick={() => save.mutate('completed')}>完成预约</Button>
+                  )}
+                  <Button
+                    variant="danger"
+                    disabled={save.isPending}
+                    onClick={() => {
+                      if (window.confirm('确认取消这项安排？')) save.mutate(active.customerId ? 'cancelled' : 'remove');
+                    }}
+                  >
+                    取消安排
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
 
-function BookingDrawer({
-  booking,
-  onClose,
-  onStatus,
-  onOpenCustomer,
-}: {
-  booking: Booking | null;
-  onClose: () => void;
-  onStatus: (status: string) => void;
-  onOpenCustomer: (id: string) => void;
-}) {
-  return (
-    <Drawer
-      open={!!booking}
-      onOpenChange={(open) => !open && onClose()}
-      title={booking?.title || '预约详情'}
-      subtitle={booking ? `${formatDate(booking.startAt, 'yyyy 年 M 月 d 日')} · ${formatTime(booking.startAt)} – ${formatTime(booking.endAt)}` : ''}
-    >
-      {booking ? (
-        <div style={{ display: 'grid', gap: 18 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Avatar name={booking.customer?.name} color={booking.customer?.level === 'vip' ? '#C3A268' : '#B2603C'} />
-              <div>
-                <button
-                  onClick={() => onOpenCustomer(booking.customerId)}
-                  style={{ border: 0, background: 'transparent', padding: 0, fontWeight: 650, fontSize: 13 }}
-                >
-                  {booking.customer?.name}
-                </button>
-                <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>{booking.customer?.phone}</div>
-              </div>
-            </div>
-            <StatusBadge map={BOOKING_STATUS} status={booking.status} />
-          </div>
-
-          <div className="info-list">
-            <div className="info-row"><span className="k">预约编号</span><span className="v">{booking.bookingNo}</span></div>
-            <div className="info-row"><span className="k">类型</span><span className="v">{BOOKING_TYPE[booking.type] || booking.type}</span></div>
-            <div className="info-row"><span className="k">地点</span><span className="v">{booking.location || '门店'}</span></div>
-            <div className="info-row"><span className="k">订单金额</span><span className="v">{money(booking.totalCents)}</span></div>
-            <div className="info-row"><span className="k">已收 / 定金</span><span className="v">{money(booking.paidCents || 0)} / {money(booking.depositCents)}</span></div>
-            <div className="info-row"><span className="k">来源</span><span className="v">{booking.source || '门店'}</span></div>
-          </div>
-
-          <div>
-            <div className="eyebrow" style={{ marginBottom: 8 }}>参与人员 / 场地</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {(booking.resources || []).map((resource) => (
-                <span className="resource-chip" key={resource.id} style={{ height: 26, padding: '0 10px' }}>
-                  <span className="resource-dot" style={{ background: resource.color }} />
-                  {resource.name}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {booking.notes ? (
-            <div>
-              <div className="eyebrow" style={{ marginBottom: 6 }}>备注</div>
-              <p style={{ margin: 0, fontSize: 11.5, color: 'var(--ink-2)', lineHeight: 1.7 }}>{booking.notes}</p>
-            </div>
-          ) : null}
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid var(--line)' }}>
-            {booking.status === 'pending' ? <Button variant="primary" size="sm" icon={<Check size={14} />} onClick={() => onStatus('confirmed')}>确认预约</Button> : null}
-            {['confirmed', 'deposit_paid'].includes(booking.status) ? <Button variant="primary" size="sm" icon={<Check size={14} />} onClick={() => onStatus('completed')}>标记完成</Button> : null}
-            {booking.status !== 'cancelled' ? <Button variant="danger" size="sm" onClick={() => onStatus('cancelled')}>取消预约</Button> : null}
-          </div>
-        </div>
-      ) : null}
-    </Drawer>
-  );
-}
-
-function NewBookingModal({
-  open,
-  onOpenChange,
-  customers,
+function NewBooking({
+  day,
+  cid,
   resources,
-  defaultDate,
-  onCreated,
+  options,
+  close,
+  done,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  customers: Customer[];
+  day: string;
+  cid: string;
   resources: Resource[];
-  defaultDate: string;
-  onCreated: () => void;
+  options: Options;
+  close: () => void;
+  done: (day: string) => void;
 }) {
-  const [form, setForm] = React.useState({
-    customerId: '',
+  const { user } = useAuth(),
+    cache = useQueryClient();
+  const a = user?.access;
+  const [form, set] = React.useState({
+    date: day,
+    time: '10:00',
+    minutes: 120,
+    customerId: cid,
+    category: '预约',
+    guest: !a?.clients,
+    name: '',
+    phone: '',
+    type: '个人写真',
     title: '',
-    type: 'portrait',
-    date: defaultDate,
-    start: '10:00',
-    duration: 120,
-    resourceIds: [] as string[],
-    total: '1299',
-    deposit: '500',
+    location: '',
+    total: '',
+    deposit: '',
     notes: '',
+    createOrder: !!a?.finance,
   });
-  const [saving, setSaving] = React.useState(false);
-
-  React.useEffect(() => {
-    setForm((value) => ({ ...value, date: defaultDate }));
-  }, [defaultDate]);
-
-  const toggleResource = (id: string) => {
-    setForm((value) => ({
-      ...value,
-      resourceIds: value.resourceIds.includes(id) ? value.resourceIds.filter((item) => item !== id) : [...value.resourceIds, id],
-    }));
-  };
-
-  const submit = async () => {
-    if (!form.customerId || !form.title) {
-      toast.error('请选择客户并填写拍摄主题');
-      return;
-    }
-    setSaving(true);
-    try {
-      const startAt = `${form.date} ${form.start}:00`;
-      const endAt = format(addMinutes(parseISO(startAt.replace(' ', 'T')), Number(form.duration)), 'yyyy-MM-dd HH:mm:ss');
-      await api.post('/bookings', {
-        customerId: form.customerId,
-        title: form.title,
-        type: form.type,
+  const [ids, select] = React.useState<string[]>(
+      a?.allBookings ? [] : resources.filter((r) => r.userId === user?.id).map((r) => r.id),
+    ),
+    [owners, assign] = React.useState<string[]>([]);
+  const [extra, setExtra] = React.useState(''),
+    [kind, setKind] = React.useState('photographer');
+  const internal = options.categories.find((c) => c.name === form.category)?.internal;
+  const { data: customers = [] } = useQuery<Customer[]>({
+    queryKey: ['customers-for-select'],
+    queryFn: () => api.get('/customers'),
+    enabled: !!a?.clients,
+  });
+  const { data: packages = [] } = useQuery<Package[]>({
+    queryKey: ['packages'],
+    queryFn: () => api.get('/catalog/packages'),
+  });
+  const add = useMutation({
+    mutationFn: () => api.post<Resource>('/catalog/resources', { name: extra.trim(), type: kind }),
+    onSuccess: (r) => {
+      select([...ids, r.id]);
+      setExtra('');
+      void cache.invalidateQueries({ queryKey: ['resources'] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const save = useMutation({
+    mutationFn: () => {
+      const startAt = form.date + ' ' + form.time + ':00';
+      const endAt = format(addMinutes(parseISO(startAt), form.minutes), 'yyyy-MM-dd HH:mm:ss');
+      return api.post('/bookings', {
+        ...form,
+        type: Object.keys(BOOKING_TYPE).find((key) => BOOKING_TYPE[key] === form.type) || form.type,
+        customerId: form.guest ? '' : form.customerId,
+        guest: form.guest ? { name: form.name, phone: form.phone } : undefined,
+        resourceIds: ids,
+        owners,
         startAt,
         endAt,
-        resourceIds: form.resourceIds,
-        totalCents: Math.round(Number(form.total || 0) * 100),
-        depositCents: Math.round(Number(form.deposit || 0) * 100),
-        notes: form.notes,
+        totalCents: Math.round(+form.total * 100),
+        depositCents: Math.round(+form.deposit * 100),
       });
-      toast.success('预约已创建');
-      setForm((value) => ({ ...value, customerId: '', title: '', notes: '', resourceIds: [] }));
-      onCreated();
-    } catch (error) {
-      toast.error(error instanceof ApiError ? error.message : '创建失败');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const visibleResources = resources.filter((resource) => resource.type !== 'makeup');
-
+    },
+    onSuccess: () => {
+      toast.success(internal ? '已添加安排' : form.createOrder ? '已生成预约与订单' : '已保存预约');
+      done(form.date);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const field = (key: keyof typeof form) => ({
+    value: String(form[key]),
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+      set({ ...form, [key]: e.target.value }),
+  });
   return (
     <Modal
-      open={open}
-      onOpenChange={onOpenChange}
-      title="新增预约"
-      subtitle="选择客户、时间与参与人员，系统会自动检测档期冲突。"
       wide
+      open
+      onOpenChange={close}
+      title={internal ? '新增人员安排' : '新增预约'}
+      subtitle="同一时间自动检查人员、场地、外派和请假冲突。"
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>取消</Button>
-          <Button variant="primary" onClick={submit} disabled={saving}>{saving ? '创建中…' : '创建预约'}</Button>
+          <Button onClick={close}>取消</Button>
+          <Button variant="primary" disabled={save.isPending || add.isPending} onClick={() => save.mutate()}>
+            {internal ? '保存安排' : form.createOrder ? '创建预约与订单' : '创建预约'}
+          </Button>
         </>
       }
     >
       <div className="form-grid">
-        <Field label="客户" required>
-          <Select value={form.customerId} onChange={(event) => setForm({ ...form, customerId: event.target.value })}>
-            <option value="">选择客户</option>
-            {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name} · {customer.phone}</option>)}
+        <Field label="档期分类">
+          <Select {...field('category')}>
+            {options.categories.map((c) => (
+              <option key={c.name}>{c.name}</option>
+            ))}
           </Select>
         </Field>
-        <Field label="拍摄主题" required>
-          <Input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="例如：秋日肖像 · 复拍" />
+        <Field label="主题" required>
+          <Input {...field('title')} placeholder={internal ? '例如，陈野外派' : '拍摄主题'} />
         </Field>
-        <Field label="类型">
-          <Select value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}>
-            {Object.entries(BOOKING_TYPE).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </Select>
-        </Field>
+        {!internal && (
+          <>
+            <Field label="客户">
+              <Select
+                value={form.guest ? 'guest' : form.customerId}
+                onChange={(e) => set({ ...form, guest: e.target.value === 'guest', customerId: e.target.value })}
+              >
+                <option value="">选择客户</option>
+                <option value="guest">＋ 临时客户</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.phone}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="拍摄类型">
+              <Input list="shoot-types" {...field('type')} />
+              <datalist id="shoot-types">
+                {[...new Set([...Object.values(BOOKING_TYPE), ...options.types.map((t) => BOOKING_TYPE[t] || t)])].map(
+                  (s) => (
+                    <option key={s}>{s}</option>
+                  ),
+                )}
+              </datalist>
+            </Field>
+            {form.guest && (
+              <>
+                <Field label="临时客户姓名" required>
+                  <Input {...field('name')} />
+                </Field>
+                <Field label="电话（选填）">
+                  <Input {...field('phone')} />
+                </Field>
+              </>
+            )}
+            <Field label="套用套餐" className="span-2">
+              <Select
+                defaultValue=""
+                onChange={(e) => {
+                  const p = packages.find((x) => x.id === e.target.value);
+                  if (p) set({ ...form, title: p.name, type: p.category || form.type, total: String(p.priceCents / 100) });
+                }}
+              >
+                <option value="">自定义项目</option>
+                {packages
+                  .filter((p) => p.active)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} · {money(p.priceCents)}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+            <Field label="订单金额（元）">
+              <Input type="number" min={0} {...field('total')} />
+            </Field>
+            <Field label="约定定金（元）" hint="实际收款请在订单中登记">
+              <Input type="number" min={0} {...field('deposit')} />
+            </Field>
+          </>
+        )}
         <Field label="日期">
-          <Input type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} />
+          <Input type="date" {...field('date')} />
         </Field>
         <Field label="开始时间">
-          <Input type="time" value={form.start} onChange={(event) => setForm({ ...form, start: event.target.value })} />
+          <Input type="time" {...field('time')} />
         </Field>
-        <Field label="时长">
-          <Select value={form.duration} onChange={(event) => setForm({ ...form, duration: Number(event.target.value) })}>
-            {[30, 60, 90, 120, 150, 180, 240].map((minutes) => <option key={minutes} value={minutes}>{minutes} 分钟</option>)}
-          </Select>
+        <Field label="时长（分钟）">
+          <Input type="number" min={1} value={form.minutes} onChange={(e) => set({ ...form, minutes: +e.target.value })} />
         </Field>
-        <Field label="订单金额（元）">
-          <Input type="number" value={form.total} onChange={(event) => setForm({ ...form, total: event.target.value })} />
+        <Field label="拍摄地点 / 外派地址">
+          <Input {...field('location')} placeholder="棚拍、外派地址等" />
         </Field>
-        <Field label="定金（元）">
-          <Input type="number" value={form.deposit} onChange={(event) => setForm({ ...form, deposit: event.target.value })} />
-        </Field>
-        <Field label="参与人员 / 场地" className="span-2" hint="可多选；同一时间段被占用时会提示冲突。">
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {visibleResources.map((resource) => {
-              const active = form.resourceIds.includes(resource.id);
-              return (
-                <button
-                  key={resource.id}
-                  type="button"
-                  className={`filter-chip ${active ? 'active' : ''}`}
-                  onClick={() => toggleResource(resource.id)}
-                  style={{ height: 30, fontSize: 10.5 }}
-                >
-                  <span className="resource-dot" style={{ background: active ? '#F4EEE3' : resource.color, display: 'inline-block', marginRight: 5 }} />
-                  {resource.name}
-                </button>
-              );
-            })}
+        <div className="span-2 detail-stack">
+          <b>参与人员 / 场地</b>
+          <div className="flexline">
+            {resources.map((r) => (
+              <button
+                key={r.id}
+                className={'filter-chip ' + (ids.includes(r.id) ? 'active' : '')}
+                onClick={() => select(ids.includes(r.id) ? ids.filter((i) => i !== r.id) : [...ids, r.id])}
+              >
+                {r.name}
+              </button>
+            ))}
           </div>
-        </Field>
+          <div className="quick-add">
+            <Select aria-label="新增资源类型" value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="photographer">外部人员</option>
+              <option value="studio">场地</option>
+            </Select>
+            <Input
+              aria-label="名称"
+              value={extra}
+              onChange={(e) => setExtra(e.target.value)}
+              placeholder="参与人或场地名称"
+            />
+            <Button size="sm" disabled={!extra.trim() || add.isPending} onClick={() => add.mutate()}>
+              添加
+            </Button>
+          </div>
+          <small>站内提醒和分成只关联有账号的员工。</small>
+        </div>
+        {!internal && a?.finance && (
+          <>
+            <label className="span-2">
+              <input
+                type="checkbox"
+                checked={form.createOrder}
+                onChange={(e) => set({ ...form, createOrder: e.target.checked })}
+              />{' '}
+              同时生成订单和交付项目
+            </label>
+            {form.createOrder && <Owners value={owners} change={assign} />}
+          </>
+        )}
         <Field label="备注" className="span-2">
-          <Textarea value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="服装、妆造、场地或其他注意事项…" />
+          <Textarea {...field('notes')} />
         </Field>
       </div>
     </Modal>

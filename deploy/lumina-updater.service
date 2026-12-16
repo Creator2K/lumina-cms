@@ -1,0 +1,19 @@
+[Unit]
+Description=LUMINA Compose update worker
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/lumina
+Environment=COMPOSE_PROJECT_NAME=lumina
+Environment=COMPOSE_FILE=docker-compose.yml
+Environment=DATA_DIR=/opt/lumina/data
+Environment=HEALTH_URL=http://127.0.0.1:8787/api/health
+Environment=UPDATE_IMAGE=ghcr.io/creator2k/lumina-cms
+ExecStart=/usr/bin/python3 -u /opt/lumina/deploy/updater.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

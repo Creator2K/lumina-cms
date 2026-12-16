@@ -1,6 +1,9 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
 import * as React from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Download,
   Aperture,
   BarChart3,
   Bell,
@@ -40,7 +43,10 @@ const navSections = [
   },
   {
     label: '系统',
-    items: [{ to: '/settings', label: '工作室设置', icon: Settings }],
+    items: [
+      { to: '/settings', label: '工作室设置', icon: Settings },
+      { to: '/updates', label: '版本更新', icon: Download },
+    ],
   },
 ];
 
@@ -63,22 +69,30 @@ export function AppLayout() {
   const [search, setSearch] = React.useState('');
   const today = new Date();
 
-  const visibleSections = React.useMemo(() => {
-    if (!user) return [];
-    return navSections.map((section) => ({
-      ...section,
-      items: section.items.filter((item) => {
-        if (user.role === 'photographer') {
-          return ['/', '/calendar', '/customers', '/tasks'].includes(item.to);
-        }
-        if (user.role === 'receptionist') {
-          return item.to !== '/settings';
-        }
-        return true;
-      }),
-    })).filter((section) => section.items.length > 0);
-  }, [user]);
-
+  const cache = useQueryClient();
+  React.useEffect(() => {
+    void cache.invalidateQueries();
+  }, [cache, user?.id, JSON.stringify(user?.access)]);
+  const a = user?.access;
+  const rights: Record<string, boolean | undefined> = {
+    '/': true,
+    '/calendar': true,
+    '/customers': a?.clients,
+    '/catalog': a?.catalog,
+    '/tasks': a?.tasks,
+    '/finance': a?.finance,
+    '/reports': a?.reports,
+    '/settings': user?.role === 'owner',
+    '/updates': user?.role === 'owner',
+  };
+  const visibleSections = navSections
+    .map((s) => ({ ...s, items: s.items.filter((i) => rights[i.to]) }))
+    .filter((s) => s.items.length);
+  const notices = useQuery<{ id: string; message: string; time: string; seen: number }[]>({
+    queryKey: ['notices', user?.id],
+    queryFn: () => api.get('/work/notices'),
+    refetchInterval: 20000,
+  });
   const onSearch = (event: React.FormEvent) => {
     event.preventDefault();
     if (!search.trim()) return;
@@ -126,7 +140,10 @@ export function AppLayout() {
           </div>
           <Dropdown>
             <DropdownTrigger asChild>
-              <button className="sidebar-user" style={{ width: '100%', border: 0, background: 'transparent', textAlign: 'left' }}>
+              <button
+                className="sidebar-user"
+                style={{ width: '100%', border: 0, background: 'transparent', textAlign: 'left' }}
+              >
                 <Avatar name={user?.name} color={user?.avatarColor} size="sm" />
                 <div className="meta">
                   <div className="name">{user?.name}</div>
@@ -149,28 +166,56 @@ export function AppLayout() {
       <main className="main-area">
         <header className="topbar">
           <div className="mobile-brand">
-            <span className="mark"><Aperture size={16} strokeWidth={1.5} /></span>
+            <span className="mark">
+              <Aperture size={16} strokeWidth={1.5} />
+            </span>
             LUMINA
           </div>
-          <form className="topbar-search" onSubmit={onSearch}>
-            <Search size={15} />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索客户、手机号…"
-              aria-label="搜索客户"
-            />
-            <kbd>⌘ K</kbd>
-          </form>
+          {a?.clients && (
+            <form className="topbar-search" onSubmit={onSearch}>
+              <Search size={15} />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="搜索客户、手机号…"
+                aria-label="搜索客户"
+              />
+              <kbd>⌘ K</kbd>
+            </form>
+          )}
           <div className="topbar-actions">
             <div className="topbar-date">
               <strong>{format(today, 'M 月 d 日')}</strong>
               <span>{['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][today.getDay()]}</span>
             </div>
-            <button className="icon-btn" aria-label="通知">
-              <Bell size={17} strokeWidth={1.7} />
-              <span className="dot" />
-            </button>
+            <Dropdown>
+              <DropdownTrigger asChild>
+                <button className="icon-btn" aria-label="通知">
+                  <Bell size={17} />
+                  {notices.data?.some((x) => !x.seen) && <span className="dot" />}
+                </button>
+              </DropdownTrigger>
+              <DropdownContent>
+                <DropdownItem
+                  onSelect={async () => {
+                    await api.post('/work/notices/read');
+                    void notices.refetch();
+                  }}
+                >
+                  {notices.data?.length ? '全部标记已读' : '暂无通知'}
+                </DropdownItem>
+                {notices.data?.map((n) => (
+                  <DropdownItem key={n.id} onSelect={() => navigate(a?.tasks ? '/tasks' : '/calendar')}>
+                    <div style={{ maxWidth: 260, whiteSpace: 'normal' }}>
+                      {!n.seen ? '● ' : ''}
+                      {n.message}
+                      <br />
+                      <small>{n.time}</small>
+                    </div>
+                  </DropdownItem>
+                ))}
+              </DropdownContent>
+            </Dropdown>
             <Dropdown>
               <DropdownTrigger asChild>
                 <button className="icon-btn" style={{ width: 'auto', padding: '0 6px' }} aria-label="账号菜单">
@@ -180,10 +225,19 @@ export function AppLayout() {
               <DropdownContent>
                 <div style={{ padding: '8px 10px 6px' }}>
                   <div style={{ fontSize: 12, fontWeight: 650 }}>{user?.name}</div>
-                  <div style={{ fontSize: 10, color: 'var(--muted)' }}>{roleLabel(user?.role)} · @{user?.username}</div>
+                  <div style={{ fontSize: 10, color: 'var(--muted)' }}>
+                    {roleLabel(user?.role)} · @{user?.username}
+                  </div>
                 </div>
                 <DropdownSeparator />
-                <DropdownItem onSelect={() => navigate('/settings')}>工作室设置</DropdownItem>
+                {visibleSections
+                  .flatMap((s) => s.items)
+                  .filter((i) => !mobileItems.some((m) => m.to === i.to))
+                  .map((i) => (
+                    <DropdownItem key={i.to} onSelect={() => navigate(i.to)}>
+                      {i.label}
+                    </DropdownItem>
+                  ))}
                 <DropdownItem danger onSelect={() => void logout()}>
                   <LogOut size={14} /> 退出登录
                 </DropdownItem>
@@ -192,20 +246,26 @@ export function AppLayout() {
           </div>
         </header>
 
-        <Outlet />
+        {rights['/' + location.pathname.split('/')[1]] === false ? (
+          <div className="page">当前账号没有访问权限</div>
+        ) : (
+          <Outlet />
+        )}
       </main>
 
       <nav className="mobile-nav" aria-label="移动端导航">
-        {mobileItems.map((item) => {
-          const Icon = item.icon;
-          const active = item.end ? location.pathname === item.to : location.pathname.startsWith(item.to);
-          return (
-            <NavLink key={item.to} to={item.to} className={active ? 'active' : ''}>
-              <Icon size={18} strokeWidth={1.8} />
-              <span>{item.label}</span>
-            </NavLink>
-          );
-        })}
+        {mobileItems
+          .filter((i) => rights[i.to])
+          .map((item) => {
+            const Icon = item.icon;
+            const active = item.end ? location.pathname === item.to : location.pathname.startsWith(item.to);
+            return (
+              <NavLink key={item.to} to={item.to} className={active ? 'active' : ''}>
+                <Icon size={18} strokeWidth={1.8} />
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
       </nav>
     </div>
   );

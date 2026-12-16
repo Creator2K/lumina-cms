@@ -1,6 +1,6 @@
 import { addDays, addMinutes, format, parseISO } from 'date-fns';
 import { hashPassword } from './auth.js';
-import { all, at, get, id, initDb, now, run, transaction } from './db.js';
+import { at, get, id, initDb, now, run, transaction } from './db.js';
 
 function addMinutesStr(start: string, minutes: number) {
   return format(addMinutes(parseISO(start.replace(' ', 'T')), minutes), 'yyyy-MM-dd HH:mm:ss');
@@ -34,11 +34,7 @@ export function seed() {
         depositRate: 30,
         wechat: 'lumina_studio',
       },
-      backup: {
-        enabled: true,
-        lastBackupAt: format(addDays(new Date(), -1), 'yyyy-MM-dd') + ' 03:00:00',
-        target: '对象存储 · 每日加密快照',
-      },
+      backup: { enabled: false, target: '尚未配置自动备份' },
     };
     for (const [key, value] of Object.entries(settings)) {
       run('INSERT INTO settings (key, value) VALUES (?, ?)', key, json(value));

@@ -3,19 +3,24 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AuthProvider, RequireAuth, useAuth } from '@/contexts/auth';
+import { PageLoader } from '@/components/ui';
 import { AppLayout } from '@/components/layout';
-import { LoginPage } from '@/pages/LoginPage';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { CalendarPage } from '@/pages/CalendarPage';
-import { CustomersPage } from '@/pages/CustomersPage';
-import { CustomerDetailPage } from '@/pages/CustomerDetailPage';
-import { CatalogPage } from '@/pages/CatalogPage';
-import { FinancePage } from '@/pages/FinancePage';
-import { TasksPage } from '@/pages/TasksPage';
-import { ReportsPage } from '@/pages/ReportsPage';
-import { SettingsPage } from '@/pages/SettingsPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import './styles.css';
+
+const UpdatesPage = React.lazy(() => import('@/pages/UpdatesPage').then((m) => ({ default: m.UpdatesPage })));
+const LoginPage = React.lazy(() => import('@/pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const DashboardPage = React.lazy(() => import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const CalendarPage = React.lazy(() => import('@/pages/CalendarPage').then((m) => ({ default: m.CalendarPage })));
+const CustomersPage = React.lazy(() => import('@/pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
+const CustomerDetailPage = React.lazy(() =>
+  import('@/pages/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })),
+);
+const CatalogPage = React.lazy(() => import('@/pages/CatalogPage').then((m) => ({ default: m.CatalogPage })));
+const FinancePage = React.lazy(() => import('@/pages/FinancePage').then((m) => ({ default: m.FinancePage })));
+const TasksPage = React.lazy(() => import('@/pages/TasksPage').then((m) => ({ default: m.TasksPage })));
+const ReportsPage = React.lazy(() => import('@/pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SettingsPage = React.lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,27 +48,30 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginGate />} />
-            <Route
-              element={
-                <RequireAuth>
-                  <AppLayout />
-                </RequireAuth>
-              }
-            >
-              <Route index element={<DashboardPage />} />
-              <Route path="calendar" element={<CalendarPage />} />
-              <Route path="customers" element={<CustomersPage />} />
-              <Route path="customers/:id" element={<CustomerDetailPage />} />
-              <Route path="catalog" element={<CatalogPage />} />
-              <Route path="finance" element={<FinancePage />} />
-              <Route path="tasks" element={<TasksPage />} />
-              <Route path="reports" element={<ReportsPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
-          </Routes>
+          <React.Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/login" element={<LoginGate />} />
+              <Route
+                element={
+                  <RequireAuth>
+                    <AppLayout />
+                  </RequireAuth>
+                }
+              >
+                <Route index element={<DashboardPage />} />
+                <Route path="calendar" element={<CalendarPage />} />
+                <Route path="customers" element={<CustomersPage />} />
+                <Route path="customers/:id" element={<CustomerDetailPage />} />
+                <Route path="catalog" element={<CatalogPage />} />
+                <Route path="finance" element={<FinancePage />} />
+                <Route path="tasks" element={<TasksPage />} />
+                <Route path="reports" element={<ReportsPage />} />
+                <Route path="updates" element={<UpdatesPage />} />
+                <Route path="settings" element={<SettingsPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
+            </Routes>
+          </React.Suspense>
         </BrowserRouter>
         <Toaster
           position="top-center"

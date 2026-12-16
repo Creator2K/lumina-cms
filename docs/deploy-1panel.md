@@ -296,3 +296,8 @@ docker pull ghcr.io/creator2k/lumina-cms:latest && docker compose -f /opt/1panel
 | 健康检查 | `GET /api/health` |
 | 关键环境变量 | `NODE_ENV=production`、`PORT=8787`、`DATA_DIR=/app/data`、`TZ=Asia/Shanghai`、`COOKIE_SECURE`、`BACKUP_KEEP` |
 | 默认账号 | `owner` / `studio123`（上线第一件事就是改掉） |
+
+
+## 应用内更新
+
+首次部署 v0.2.0 后，可参考[在线更新部署指南](online-update.md)连接主机更新服务。新建空库可预先设置 `INITIAL_OWNER_PASSWORD`，只创建主理人账号。

@@ -1,6 +1,18 @@
 import { all, get, id, now, run } from './db.js';
 import { mapBooking, mapResource } from './mappers.js';
-import type { Booking, Resource } from '../shared/types.js';
+import type { Booking, Resource, User } from '../shared/types.js';
+
+// Apply the same field visibility to the calendar, dashboard and customer detail.
+export function visibleBooking(booking: Booking, user: User): Booking {
+  const result = { ...booking };
+  if (!user.access?.clients) delete result.customer;
+  if (!user.access?.finance) {
+    result.totalCents = 0;
+    result.depositCents = 0;
+    delete result.paidCents;
+  }
+  return result;
+}
 
 export function bookingResources(bookingId: string): Resource[] {
   return all<any>(
@@ -24,11 +36,19 @@ export function getBooking(bookingId: string): Booking | null {
   return row ? mapBooking(row, bookingResources(bookingId)) : null;
 }
 
-export function listBookings(options: { from?: string; to?: string; customerId?: string; status?: string[]; limit?: number } = {}): Booking[] {
+export function listBookings(
+  options: { userId?: string; from?: string; to?: string; customerId?: string; status?: string[]; limit?: number } = {},
+): Booking[] {
   const where: string[] = ['1 = 1'];
   const params: any[] = [];
+  if (options.userId) {
+    where.push(
+      'EXISTS(SELECT 1 FROM booking_resources br JOIN resources r ON br.resource_id=r.id WHERE br.booking_id=b.id AND r.user_id=?)',
+    );
+    params.push(options.userId);
+  }
   if (options.from) {
-    where.push('b.start_at >= ?');
+    where.push('b.end_at > ?');
     params.push(options.from);
   }
   if (options.to) {
@@ -53,7 +73,12 @@ export function listBookings(options: { from?: string; to?: string; customerId?:
   return all<any>(sql, ...params).map((row) => mapBooking(row, bookingResources(row.id)));
 }
 
-export function findBookingConflicts(resourceIds: string[], startAt: string, endAt: string, excludeBookingId?: string): Booking[] {
+export function findBookingConflicts(
+  resourceIds: string[],
+  startAt: string,
+  endAt: string,
+  excludeBookingId?: string,
+): Booking[] {
   if (!resourceIds.length) return [];
   const placeholders = resourceIds.map(() => '?').join(',');
   const rows = all<any>(

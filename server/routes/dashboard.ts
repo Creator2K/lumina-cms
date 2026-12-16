@@ -3,56 +3,70 @@ import { addDays, format } from 'date-fns';
 import { all, get, today } from '../db.js';
 import type { AppEnv } from '../auth.js';
 import { mapCustomer } from '../mappers.js';
-import { listBookings } from '../repo.js';
+import { listBookings, visibleBooking } from '../repo.js';
 import type { DashboardData } from '../../shared/types.js';
 
 export const dashboardRoute = new Hono<AppEnv>();
 
 dashboardRoute.get('/', (c) => {
+  const user = c.get('user'),
+    a = user.access!;
+  const personal = !a.allBookings;
   const todayStr = today();
   const tomorrow = format(addDays(new Date(), 1), 'yyyy-MM-dd');
   const monthPrefix = todayStr.slice(0, 7);
 
   const todayBookings = listBookings({
+    userId: personal ? user.id : undefined,
     from: `${todayStr} 00:00:00`,
     to: `${tomorrow} 00:00:00`,
   }).filter((booking) => booking.status !== 'cancelled' && booking.status !== 'no_show');
 
-  const todayRevenue = get<{ n: number }>(
-    "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM payments WHERE status = 'completed' AND date(paid_at) = date(?)",
-    todayStr,
-  )?.n || 0;
+  const todayRevenue =
+    get<{ n: number }>(
+      "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM payments WHERE method!='wallet' AND status = 'completed' AND date(paid_at) = date(?)",
+      todayStr,
+    )?.n || 0;
 
-  const todayNewCustomers = get<{ n: number }>(
-    'SELECT COUNT(*) AS n FROM customers WHERE date(created_at) = date(?)',
-    todayStr,
-  )?.n || 0;
+  const todayNewCustomers =
+    get<{ n: number }>('SELECT COUNT(*) AS n FROM customers WHERE date(created_at) = date(?)', todayStr)?.n || 0;
 
-  const pendingTasks = get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE status != 'done'")?.n || 0;
+  const ownTasks = user.role === 'photographer';
+  const pendingTasks = a.tasks
+    ? get(
+        "SELECT COUNT(*) AS n FROM tasks WHERE status!='done' AND (?=0 OR assignee_id=? OR assignee_id IS NULL)",
+        Number(ownTasks),
+        user.id,
+      ).n
+    : 0;
+  const monthRevenue =
+    get<{ n: number }>(
+      "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM payments WHERE method!='wallet' AND status = 'completed' AND substr(paid_at, 1, 7) = ?",
+      monthPrefix,
+    )?.n || 0;
 
-  const monthRevenue = get<{ n: number }>(
-    "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM payments WHERE status = 'completed' AND substr(paid_at, 1, 7) = ?",
-    monthPrefix,
-  )?.n || 0;
-
-  const monthBookings = get<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM bookings WHERE substr(start_at, 1, 7) = ? AND status NOT IN ('cancelled', 'no_show')",
-    monthPrefix,
-  )?.n || 0;
+  const monthBookings =
+    get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM bookings WHERE substr(start_at, 1, 7) = ? AND status NOT IN ('cancelled', 'no_show')",
+      monthPrefix,
+    )?.n || 0;
 
   const customerCount = get<{ n: number }>('SELECT COUNT(*) AS n FROM customers')?.n || 0;
 
-  const monthOrderCount = get<{ n: number }>(
-    "SELECT COUNT(DISTINCT order_id) AS n FROM payments WHERE status = 'completed' AND substr(paid_at, 1, 7) = ? AND order_id IS NOT NULL",
-    monthPrefix,
-  )?.n || 0;
+  const monthOrderCount =
+    get<{ n: number }>(
+      "SELECT COUNT(DISTINCT order_id) AS n FROM payments WHERE method!='wallet' AND status = 'completed' AND substr(paid_at, 1, 7) = ? AND order_id IS NOT NULL",
+      monthPrefix,
+    )?.n || 0;
 
   const upcomingTasks = all<any>(
     `SELECT t.*, u.name AS assignee_name, u.avatar_color AS assignee_color,
        c.name AS customer_name, b.booking_no AS booking_no
      FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
      LEFT JOIN customers c ON c.id = t.customer_id LEFT JOIN bookings b ON b.id = t.booking_id
-     WHERE t.status != 'done' ORDER BY t.due_at ASC LIMIT 5`,
+     WHERE t.status != 'done' AND (?=0 OR t.assignee_id=? OR t.assignee_id IS NULL) ORDER BY t.due_at ASC LIMIT 5`,
+    Number(ownTasks),
+    user.id,
   ).map((row) => ({
     id: row.id,
     bookingId: row.booking_id,
@@ -67,7 +81,9 @@ dashboardRoute.get('/', (c) => {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     completedAt: row.completed_at,
-    assignee: row.assignee_name ? { id: row.assignee_id, name: row.assignee_name, avatarColor: row.assignee_color } : undefined,
+    assignee: row.assignee_name
+      ? { id: row.assignee_id, name: row.assignee_name, avatarColor: row.assignee_color }
+      : undefined,
     customerName: row.customer_name,
     bookingNo: row.booking_no,
   }));
@@ -83,10 +99,11 @@ dashboardRoute.get('/', (c) => {
   const revenueTrend: { date: string; revenue: number }[] = [];
   for (let i = 6; i >= 0; i--) {
     const date = format(addDays(new Date(), -i), 'yyyy-MM-dd');
-    const revenue = get<{ n: number }>(
-      "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM payments WHERE status = 'completed' AND date(paid_at) = date(?)",
-      date,
-    )?.n || 0;
+    const revenue =
+      get<{ n: number }>(
+        "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM payments WHERE method!='wallet' AND status = 'completed' AND date(paid_at) = date(?)",
+        date,
+      )?.n || 0;
     revenueTrend.push({ date, revenue });
   }
 
@@ -132,11 +149,26 @@ dashboardRoute.get('/', (c) => {
       customers: customerCount,
       avgOrderCents: monthOrderCount ? Math.round(monthRevenue / monthOrderCount) : 0,
     },
-    todayBookings,
+    todayBookings: todayBookings.map((b) => visibleBooking(b, user)),
     upcomingTasks,
     recentCustomers,
     revenueTrend,
     activity: activities.slice(0, 6),
   };
+  if (!a.finance) {
+    payload.today.revenueCents = payload.month.revenueCents = payload.month.avgOrderCents = 0;
+    payload.revenueTrend = [];
+  }
+  if (!a.tasks) payload.upcomingTasks = [];
+  if (!a.clients) {
+    payload.recentCustomers = [];
+    payload.today.newCustomers = payload.month.customers = 0;
+  }
+  payload.activity = personal
+    ? all(
+        "SELECT id,message AS text,created_at AS time,'booking' AS type FROM notices WHERE user_id=? ORDER BY rowid DESC LIMIT 6",
+        user.id,
+      )
+    : payload.activity.filter((x) => (x.type === 'payment' ? a.finance : a.clients));
   return c.json(payload);
 });

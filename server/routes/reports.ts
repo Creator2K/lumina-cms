@@ -1,19 +1,38 @@
 import { Hono } from 'hono';
-import { eachDayOfInterval, format, parseISO } from 'date-fns';
+import { isMatch, eachDayOfInterval, format, parseISO } from 'date-fns';
 import { all, today } from '../db.js';
-import { requireRoles, type AppEnv } from '../auth.js';
+import { allow, type AppEnv } from '../auth.js';
 import type { ReportData } from '../../shared/types.js';
 
 export const reportsRoute = new Hono<AppEnv>();
-reportsRoute.use('*', requireRoles('owner', 'receptionist'));
+reportsRoute.use('*', allow('reports'));
 
 reportsRoute.get('/', (c) => {
   const from = c.req.query('from') || `${today().slice(0, 8)}01`;
   const to = c.req.query('to') || today();
 
+  if (
+    !isMatch(from, 'yyyy-MM-dd') ||
+    !isMatch(to, 'yyyy-MM-dd') ||
+    from > to ||
+    parseISO(to).getTime() - parseISO(from).getTime() > 3660 * 86400000
+  )
+    return c.json({ error: '请检查报表日期，单次最多十年' }, 400);
+  const commissions = all(
+    `SELECT o.order_no AS orderNo,b.title AS project,u.name,t.job,t.rate/100.0 AS rate,SUM(p.amount_cents) AS net,ROUND(SUM(p.amount_cents)*t.rate/10000.0) AS share
+  FROM payments p JOIN orders o ON o.id=p.order_id JOIN participants t ON t.order_id=o.id JOIN users u ON u.id=t.user_id JOIN bookings b ON b.id=o.booking_id
+  WHERE p.status='completed' AND date(p.paid_at) BETWEEN ? AND ? GROUP BY o.id,u.id ORDER BY o.order_no DESC,u.name`,
+    from,
+    to,
+  );
+  const sources = all(
+    "SELECT COALESCE(NULLIF(TRIM(source),''),'未填写') AS name,COUNT(*) AS count FROM customers WHERE date(created_at) BETWEEN ? AND ? GROUP BY 1 ORDER BY 2 DESC",
+    from,
+    to,
+  );
   const payments = all<any>(
     `SELECT p.*, c.name AS customer_name FROM payments p JOIN customers c ON c.id = p.customer_id
-     WHERE p.status = 'completed' AND date(p.paid_at) >= date(?) AND date(p.paid_at) <= date(?)`,
+     WHERE p.status = 'completed' AND p.method!='wallet' AND date(p.paid_at) >= date(?) AND date(p.paid_at) <= date(?)`,
     from,
     to,
   );
@@ -50,15 +69,19 @@ reportsRoute.get('/', (c) => {
   )[0].n;
   const customerCount = all<any>('SELECT COUNT(*) AS n FROM customers')[0].n;
 
-  const days = eachDayOfInterval({ start: parseISO(from), end: parseISO(to) }).slice(0, 62);
+  const days = eachDayOfInterval({ start: parseISO(from), end: parseISO(to) });
+  const daily = new Map<string, { revenue: number; refund: number }>();
+  for (const p of payments) {
+    const key = p.paid_at.slice(0, 10),
+      row = daily.get(key) || { revenue: 0, refund: 0 };
+    row.revenue += p.amount_cents;
+    if (p.amount_cents < 0) row.refund -= p.amount_cents;
+    daily.set(key, row);
+  }
   const revenueTrend = days.map((day) => {
     const date = format(day, 'yyyy-MM-dd');
-    const dayPayments = payments.filter((p) => p.paid_at.slice(0, 10) === date);
-    const dayRevenue = dayPayments.filter((p) => p.amount_cents > 0 && p.kind !== 'refund').reduce((s, p) => s + p.amount_cents, 0);
-    const dayRefund = dayPayments.filter((p) => p.amount_cents < 0 || p.kind === 'refund').reduce((s, p) => s + Math.abs(p.amount_cents), 0);
-    return { date, revenue: dayRevenue, refund: dayRefund };
+    return { date, ...(daily.get(date) || { revenue: 0, refund: 0 }) };
   });
-
   const bookingTypes = all<any>(
     `SELECT type, COUNT(*) AS count FROM bookings
      WHERE date(start_at) >= date(?) AND date(start_at) <= date(?) AND status NOT IN ('cancelled', 'no_show')
@@ -81,20 +104,24 @@ reportsRoute.get('/', (c) => {
   ).map((row) => ({ id: row.id, name: row.name, bookings: row.bookings, revenueCents: row.revenue_cents }));
 
   const payload: ReportData = {
+    commissions,
+    sources,
     range: { from, to },
     summary: {
-      revenueCents: revenue,
+      revenueCents: revenue - refund,
       refundCents: refund,
       orderCount,
       bookingCount,
       newCustomers,
       customerCount,
-      avgOrderCents: orderCount ? Math.round(revenue / orderCount) : 0,
+      avgOrderCents: orderCount ? Math.round((revenue - refund) / orderCount) : 0,
     },
     revenueTrend,
     paymentMethods: Object.entries(methodMap).map(([method, amountCents]) => ({ method, amountCents })),
     bookingTypes,
-    topCustomers: Object.values(customerMap).sort((a, b) => b.totalCents - a.totalCents).slice(0, 6),
+    topCustomers: Object.values(customerMap)
+      .sort((a, b) => b.totalCents - a.totalCents)
+      .slice(0, 6),
     staffStats,
   };
   return c.json(payload);

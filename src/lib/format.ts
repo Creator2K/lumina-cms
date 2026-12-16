@@ -15,7 +15,7 @@ export function money(cents: number | null | undefined, options: { compact?: boo
   } else {
     text = `¥${abs.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
   }
-  if (options.signed && value < 0) return `-${text}`;
+  if (value < 0) return `-${text}`;
   return text;
 }
 

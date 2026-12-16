@@ -1,3 +1,6 @@
+import { check, syncStaff } from '../work.js';
+import { rights, modules, jobName } from '../../shared/options.js';
+import { audit, transaction } from '../db.js';
 import { Hono } from 'hono';
 import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -11,6 +14,8 @@ function mapUser(row: any): User {
   return {
     id: row.id,
     username: row.username,
+    job: row.job || jobName(row.role),
+    rate: row.rate / 100,
     name: row.name,
     role: row.role,
     phone: row.phone,
@@ -21,9 +26,56 @@ function mapUser(row: any): User {
 }
 
 settingsRoute.get('/users', (c) => {
-  return c.json(all<any>('SELECT * FROM users WHERE active = 1 ORDER BY created_at ASC').map(mapUser));
+  const owner = c.get('user').role === 'owner';
+  return c.json(
+    all('SELECT * FROM users WHERE active=1 OR ?=1 ORDER BY created_at ASC', Number(owner)).map((row) => {
+      const u = mapUser(row);
+      return owner ? u : { ...u, rate: undefined, phone: undefined, username: undefined };
+    }),
+  );
 });
 
+function rate(value: unknown) {
+  const n = Number(value);
+  check(Number.isFinite(n) && n >= 0 && n <= 100, '分成比例应为 0 到 100');
+  return Math.round(n * 100);
+}
+settingsRoute.get('/permissions', requireRoles('owner'), (c) =>
+  c.json(getSetting('permissions', { roles: {}, widgets: {} })),
+);
+settingsRoute.patch('/permissions', requireRoles('owner'), async (c) => {
+  const b = await c.req.json().catch(() => null);
+  check(b?.roles && b.widgets, '请检查权限设置');
+  const roles = Object.fromEntries(
+    ['receptionist', 'photographer'].map((r) => [
+      r,
+      Object.fromEntries(Object.keys(rights).map((k) => [k, b.roles[r]?.[k] === true])),
+    ]),
+  );
+  const widgets = Object.fromEntries(
+    Object.entries(b.widgets).map(([job, keys]) => [
+      job,
+      Array.isArray(keys) ? keys.filter((k) => Object.hasOwn(modules, k)) : [],
+    ]),
+  );
+  setSetting('permissions', { roles, widgets });
+  audit(c.get('user').id, 'permissions', 'settings');
+  return c.json({ ok: true });
+});
+settingsRoute.patch('/job-rate', requireRoles('owner'), async (c) => {
+  const body = await c.req.json().catch(() => null);
+  check(typeof body?.job === 'string' && body.job.trim(), '请选择工种');
+  const value = rate(body.rate);
+  const employees = all('SELECT id,job,role FROM users WHERE active=1').filter(
+    (u) => (u.job || jobName(u.role)) === body.job,
+  );
+  check(employees.length, '找不到该工种的员工');
+  transaction(() => {
+    for (const employee of employees) run('UPDATE users SET rate=?,updated_at=? WHERE id=?', value, now(), employee.id);
+    audit(c.get('user').id, 'job-rate', 'users', body.job, { rate: value, count: employees.length });
+  });
+  return c.json({ count: employees.length });
+});
 settingsRoute.post('/users', requireRoles('owner'), async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body?.name || !body?.username || !body?.password) {
@@ -32,6 +84,8 @@ settingsRoute.post('/users', requireRoles('owner'), async (c) => {
   if (get('SELECT id FROM users WHERE username = ?', body.username)) {
     return c.json({ error: '账号已存在' }, 400);
   }
+  check(['owner', 'receptionist', 'photographer'].includes(body.role || 'receptionist'), '角色无效');
+  const basis = rate(body.rate || 0);
   const uid = id();
   const stamp = now();
   run(
@@ -47,6 +101,8 @@ settingsRoute.post('/users', requireRoles('owner'), async (c) => {
     stamp,
     stamp,
   );
+  run('UPDATE users SET job=?,rate=? WHERE id=?', String(body.job || '').trim(), basis, uid);
+  syncStaff();
   return c.json(mapUser(get<any>('SELECT * FROM users WHERE id = ?', uid)), 201);
 });
 
@@ -62,6 +118,11 @@ settingsRoute.patch('/users/:id', requireRoles('owner'), async (c) => {
     params.push(value);
   };
   if (body.name !== undefined) set('name', String(body.name).trim());
+  if (body.role !== undefined) check(['owner', 'receptionist', 'photographer'].includes(body.role), '角色无效');
+  if (userId === c.get('user').id)
+    check(body.active !== false && (!body.role || body.role === 'owner'), '不能停用本人或移除自己的管理权限');
+  if (body.job !== undefined) set('job', String(body.job).trim());
+  if (body.rate !== undefined) set('rate', rate(body.rate));
   if (body.role !== undefined) set('role', body.role);
   if (body.phone !== undefined) set('phone', body.phone || null);
   if (body.avatarColor !== undefined) set('avatar_color', body.avatarColor);
@@ -70,7 +131,11 @@ settingsRoute.patch('/users/:id', requireRoles('owner'), async (c) => {
   set('updated_at', now());
   params.push(userId);
   run(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`, ...params);
-  return c.json(mapUser(get<any>('SELECT * FROM users WHERE id = ?', userId)));
+  const updated = get('SELECT * FROM users WHERE id=?', userId);
+  syncStaff();
+  run('UPDATE resources SET name=?,active=? WHERE user_id=?', updated.name, updated.active, userId);
+  if (body.password || !updated.active) run('DELETE FROM sessions WHERE user_id=?', userId);
+  return c.json(mapUser(updated));
 });
 
 settingsRoute.get('/settings', (c) => {
@@ -104,7 +169,7 @@ settingsRoute.get('/settings/backups', requireRoles('owner'), (c) => {
 settingsRoute.post('/settings/backup', requireRoles('owner'), (c) => {
   const dir = path.join(DATA_DIR, 'backups');
   mkdirSync(dir, { recursive: true });
-  const name = `lumina-${now().replace(/[-: ]/g, '').slice(0, 14)}.db`;
+  const name = 'lumina-' + Date.now() + '.db';
   const target = path.join(dir, name);
   db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
   const stat = statSync(target);
@@ -114,12 +179,38 @@ settingsRoute.post('/settings/backup', requireRoles('owner'), (c) => {
 });
 
 settingsRoute.get('/settings/export', requireRoles('owner'), (c) => {
-  const tables = ['customers', 'card_types', 'member_cards', 'packages', 'resources', 'bookings', 'booking_resources', 'orders', 'order_items', 'payments', 'ledger_entries', 'tasks', 'followups', 'users'];
-  const payload: Record<string, unknown> = { exportedAt: now(), version: 1 };
+  const tables = [
+    'customers',
+    'card_types',
+    'member_cards',
+    'packages',
+    'resources',
+    'bookings',
+    'booking_resources',
+    'orders',
+    'order_items',
+    'payments',
+    'ledger_entries',
+    'tasks',
+    'followups',
+    'events',
+    'event_resources',
+    'schedule_categories',
+    'cash_sessions',
+    'projects',
+    'participants',
+    'users',
+  ];
+  const payload: Record<string, unknown> = {
+    exportedAt: now(),
+    version: 2,
+    studio: getSetting('studio', {}),
+    permissions: getSetting('permissions', {}),
+  };
   for (const table of tables) {
     payload[table] =
       table === 'users'
-        ? all<any>('SELECT id, username, name, role, phone, avatar_color, active, created_at FROM users')
+        ? all<any>('SELECT id, username, name, role, phone, avatar_color, active, job, rate, created_at FROM users')
         : all<any>(`SELECT * FROM ${table}`);
   }
   return c.json(payload);

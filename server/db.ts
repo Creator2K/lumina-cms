@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { format, addDays, parseISO } from 'date-fns';
+import { format, addDays } from 'date-fns';
 
 export const DATA_DIR = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
 mkdirSync(DATA_DIR, { recursive: true });
@@ -20,7 +20,9 @@ try {
   try {
     db.exec('PRAGMA journal_mode = DELETE;');
   } catch (fallbackError) {
-    console.warn(`[db] 退回 DELETE journal 仍然失败：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`);
+    console.warn(
+      `[db] 退回 DELETE journal 仍然失败：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`,
+    );
   }
 }
 
@@ -32,7 +34,10 @@ export const id = () => randomUUID();
 export const now = () => format(new Date(), 'yyyy-MM-dd HH:mm:ss');
 export const today = () => format(new Date(), 'yyyy-MM-dd');
 export const at = (dayOffset: number, hour = 10, minute = 0) =>
-  format(addDays(new Date(), dayOffset), `yyyy-MM-dd ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`);
+  format(
+    addDays(new Date(), dayOffset),
+    `yyyy-MM-dd ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`,
+  );
 
 export function all<T = any>(sql: string, ...params: any[]): T[] {
   return db.prepare(sql).all(...(params as any[])) as T[];
@@ -78,6 +83,10 @@ export function setSetting(key: string, value: unknown) {
 }
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS update_jobs(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,action TEXT NOT NULL,source TEXT NOT NULL,target TEXT NOT NULL,
+ status TEXT NOT NULL,message TEXT NOT NULL,created INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -318,7 +327,29 @@ CREATE TABLE IF NOT EXISTS cash_sessions (
 
 export function initDb() {
   db.exec(SCHEMA);
-  run('INSERT OR IGNORE INTO schema_meta (key, value) VALUES (?, ?)', 'version', '1');
+  if (!get("SELECT key FROM schema_meta WHERE key='studio_v2'"))
+    transaction(() => {
+      db.exec(`
+      ALTER TABLE users ADD COLUMN job TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN rate INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE bookings ADD COLUMN category TEXT NOT NULL DEFAULT '预约';
+      CREATE TABLE schedule_categories(name TEXT PRIMARY KEY,color TEXT NOT NULL,internal INTEGER NOT NULL);
+      INSERT INTO schedule_categories VALUES ('预约','#39845c',0),('外派','#db7924',1),('请假','#c94b48',1);
+      CREATE TABLE events(id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT REFERENCES schedule_categories(name),start_at TEXT NOT NULL,end_at TEXT NOT NULL,notes TEXT,location TEXT);
+      CREATE TABLE event_resources(event_id TEXT REFERENCES events(id) ON DELETE CASCADE,resource_id TEXT REFERENCES resources(id),PRIMARY KEY(event_id,resource_id));
+      CREATE TABLE projects(order_id TEXT PRIMARY KEY REFERENCES orders(id), owners TEXT NOT NULL, completed TEXT NOT NULL DEFAULT '[]');
+      CREATE TABLE participants(order_id TEXT REFERENCES orders(id),user_id TEXT REFERENCES users(id),job TEXT,rate INTEGER, PRIMARY KEY(order_id,user_id));
+      CREATE TABLE notices(id TEXT PRIMARY KEY,user_id TEXT REFERENCES users(id), message TEXT NOT NULL,created_at TEXT,seen INTEGER DEFAULT 0);
+      CREATE INDEX idx_notice_user ON notices(user_id,seen);
+      CREATE INDEX idx_payments_order ON payments(order_id);
+      CREATE INDEX idx_payments_customer ON payments(customer_id);
+      CREATE INDEX idx_orders_booking ON orders(booking_id);
+      CREATE INDEX idx_items_order ON order_items(order_id);
+      INSERT INTO schema_meta VALUES ('studio_v2','1');
+      INSERT OR REPLACE INTO schema_meta VALUES ('version','2');
+      DELETE FROM settings WHERE key='backup' AND json_extract(value,'$.target')='对象存储 · 每日加密快照';
+    `);
+    });
 }
 
 export function audit(userId: string | null, action: string, entity: string, entityId?: string, detail?: unknown) {
