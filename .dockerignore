@@ -8,3 +8,6 @@ backups
 .env
 *.log
 _*.mjs
+.git
+.lumina-*
+*.local

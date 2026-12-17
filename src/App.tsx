@@ -77,9 +77,9 @@ export default function App() {
           position="top-center"
           toastOptions={{
             style: {
-              background: '#fffdf8',
-              border: '1px solid #e6dfd2',
-              color: '#1b1916',
+              background: 'var(--surface)',
+              border: '1px solid var(--line)',
+              color: 'var(--ink)',
               borderRadius: '14px',
               fontSize: '12px',
               boxShadow: '0 18px 50px rgba(27,25,22,.12)',

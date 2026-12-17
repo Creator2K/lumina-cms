@@ -4,8 +4,8 @@
   "description": "摄影工作室云端经营管理系统",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F4F1EA",
-  "theme_color": "#191714",
+  "background_color": "#121b34",
+  "theme_color": "#121b34",
   "lang": "zh-CN",
   "icons": [
     {

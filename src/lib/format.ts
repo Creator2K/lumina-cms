@@ -59,7 +59,7 @@ export function initials(name?: string | null) {
   return name.trim().slice(0, 1);
 }
 
-const AVATAR_COLORS = ['#B2603C', '#6F7E6A', '#657A8C', '#B76E79', '#8C7B6B', '#9A7852', '#7C6A8A'];
+const AVATAR_COLORS = ['#087aff', '#22ae79', '#655de2', '#f54e7c', '#50bce6', '#9A7852', '#7C6A8A'];
 export function avatarColor(name?: string | null) {
   if (!name) return AVATAR_COLORS[0];
   let hash = 0;

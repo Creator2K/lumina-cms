@@ -3,22 +3,6 @@ name: Docker Publish
 on:
   push:
     branches: [main]
-    tags: ['v*']
-    # 只在这些路径变化时才重建镜像：改文档、改这个 workflow 本身都不该触发一次跨境上传
-    paths:
-      - 'src/**'
-      - 'server/**'
-      - 'shared/**'
-      - 'public/**'
-      - 'scripts/**'
-      - 'index.html'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.npmrc'
-      - '.dockerignore'
-      - 'Dockerfile'
-      - 'docker-entrypoint.sh'
   workflow_dispatch:
     inputs:
       platforms:
@@ -28,7 +12,7 @@ on:
 
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   # GHCR 要求全小写；换成你自己的仓库时同步改这里
@@ -36,10 +20,11 @@ env:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     name: Build & push image
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
     env:
       # 阿里云 ACR：缺 ACR_USERNAME / ACR_PASSWORD 时，ACR 相关步骤自动跳过（GHCR 照常推送）
@@ -53,13 +38,19 @@ jobs:
       ACR_IMAGE: ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/lumina-cms
     steps:
       - uses: actions/checkout@v7
-
-      - name: Check release version and record build time
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Prepare release version
         run: |
           echo "BUILD_DATE=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-          fi
+          node scripts/release-version.mjs
+      - name: Verify Compose and worker
+        run: |
+          INITIAL_OWNER_PASSWORD=ci-test docker compose config --quiet
+          python3 -B scripts/test_updater.py
       - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
@@ -102,10 +93,8 @@ jobs:
             org.opencontainers.image.description=Photography studio CMS (Hono + SQLite)
           tags: |
             type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=${{ env.VERSION }}
             type=sha,format=short
-            type=raw,value=latest,enable={{is_default_branch}}
 
       - name: ACR image metadata
         if: env.ACR_REGISTRY != '' && env.ACR_USERNAME != ''
@@ -115,8 +104,7 @@ jobs:
           images: ${{ env.ACR_IMAGE }}
           tags: |
             type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=${{ env.VERSION }}
             type=sha,format=short
             type=raw,value=latest,enable={{is_default_branch}}
 
@@ -159,59 +147,32 @@ jobs:
           sbom: false
           cache-from: type=gha
 
-      # 把刚推上去的镜像真跑一遍：能验证 Dockerfile 的启动命令、数据目录初始化和健康接口
-      - name: Smoke test published image
+      - name: Verify the exact image, Compose network and update worker
+        env:
+          INITIAL_OWNER_PASSWORD: ci-smoke-test
+          COMPOSE_PROJECT_NAME: lumina-ci
+          LUMINA_PORT: "8899"
         run: |
           set -euo pipefail
-          IMG="$(echo "${{ steps.meta.outputs.tags }}" | head -n1)"
-          echo "Testing $IMG"
-          docker pull "$IMG"
-          docker run -d --name lumina-smoke -p 127.0.0.1:8899:8787 -e NODE_ENV=production "$IMG"
-          for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:8899/api/health > /dev/null 2>&1; then break; fi
-            sleep 1
+          trap 'docker compose logs --tail=40; docker compose down -v' EXIT
+          docker pull "$IMAGE:$VERSION"
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker compose up -d --wait --wait-timeout 120
+          curl -fsS http://localhost:8899/api/health | jq -e --arg v "$VERSION" '.ok and .version == $v'
+          curl -fsS http://localhost:8899/ > /dev/null
+          curl -fsS -c "$RUNNER_TEMP/cookies" -H 'Content-Type: application/json' \
+            -d '{"username":"owner","password":"ci-smoke-test"}' http://localhost:8899/api/auth/login > /dev/null
+          for i in $(seq 1 20); do
+            if curl -fsS -b "$RUNNER_TEMP/cookies" http://localhost:8899/api/updates | jq -e '.enabled'; then exit 0; fi
+            sleep 2
           done
-          curl -fsS http://127.0.0.1:8899/api/health
-          curl -fsS -o /dev/null -w 'index: %{http_code}\n' http://127.0.0.1:8899/
-          docker logs lumina-smoke
-          docker rm -f lumina-smoke
+          exit 1
 
-      - name: Summary
-        run: |
-          {
-            echo "### 镜像已推送"
-            echo ""
-            echo "**GHCR（公开）**"
-            echo ""
-            echo '```'
-            echo "${{ steps.meta.outputs.tags }}"
-            echo '```'
-            echo ""
-            if [ -n "${ACR_USERNAME}" ]; then
-              if [ "${{ steps.push_acr.outcome }}" = "success" ]; then
-                echo "**阿里云 ACR**"
-                echo ""
-                echo '```'
-                echo "${{ steps.meta_acr.outputs.tags }}"
-                echo '```'
-                echo ""
-              else
-                echo "> 阿里云 ACR 推送失败（不影响 GHCR 发布），检查 ACR_USERNAME / ACR_PASSWORD 以及仓库是否存在。"
-                echo ""
-              fi
-            fi
-            echo "服务器上：\`docker pull ${IMAGE}:latest\`，然后在 1Panel 编排里重建。"
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Promote verified image
+        run: docker buildx imagetools create --prefer-index=false -t "$IMAGE:latest" "$IMAGE:$VERSION"
 
-  release:
-    needs: publish
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Publish stable release notes after image verification
+      - name: Publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "LUMINA v$VERSION" --notes-file "$RUNNER_TEMP/notes.txt"

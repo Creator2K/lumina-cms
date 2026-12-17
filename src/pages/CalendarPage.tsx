@@ -1,3 +1,6 @@
+import { Selection } from '@/components/Appearance';
+import { m } from 'motion/react';
+import { useCompact } from '@/lib/device';
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -30,8 +33,14 @@ export function CalendarPage() {
     navigate = useNavigate();
   const a = user?.access;
   const [params, setParams] = useSearchParams();
-  const [day, setDay] = React.useState(() => new Date());
-  const [focus, setFocus] = React.useState('');
+  const [day, setDay] = React.useState(() => {
+    const key = params.get('day') || '';
+    const date = parseISO(key);
+    return /^\d{4}-\d{2}-\d{2}$/.test(key) && !Number.isNaN(date.getTime()) ? date : new Date();
+  });
+  const compact = useCompact();
+  const swipe = React.useRef<{ x: number; y: number } | null>(null);
+  const [focus, setFocus] = React.useState(params.get('booking') || '');
   const [staff, setStaff] = React.useState('');
   const [adding, setAdding] = React.useState(params.has('new'));
   const [manage, setManage] = React.useState(false);
@@ -57,7 +66,11 @@ export function CalendarPage() {
         .sort((x, y) => x.startAt.localeCompare(y.startAt)),
   });
   const list = (query.data || []).filter((b) => !staff || b.resources?.some((r) => r.id === staff));
-  const forDay = (d: Date) => list.filter((b) => b.startAt < dayKey(addDays(d, 1)) && b.endAt > dayKey(d) + ' 00:00:00');
+  const forDay = (d: Date) => {
+    const start = dayKey(d) + ' 00:00:00',
+      end = dayKey(addDays(d, 1));
+    return list.filter((b) => b.startAt < end && b.endAt > start);
+  };
   const active = list.find((b) => b.id === focus);
   const project = projects.find((p) => p.bookingId === focus);
   const refresh = () => {
@@ -117,96 +130,138 @@ export function CalendarPage() {
           )}
         </div>
       </div>
-      <Card className="card-pad">
-        <div className="flexline month-toolbar">
-          <button className="icon-btn" aria-label="上月" onClick={() => setDay(addMonths(day, -1))}>
-            <ChevronLeft size={18} />
-          </button>
-          <h2>{format(day, 'yyyy 年 M 月')}</h2>
-          <button className="icon-btn" aria-label="下月" onClick={() => setDay(addMonths(day, 1))}>
-            <ChevronRight size={18} />
-          </button>
-          <Button size="sm" onClick={() => setDay(new Date())}>
-            今天
-          </Button>
-          <Select aria-label="筛选人员场地" style={{ width: 150 }} value={staff} onChange={(e) => setStaff(e.target.value)}>
-            <option value="">全部人员 / 场地</option>
-            {resources.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </Select>
-          <div className="flexline" style={{ marginLeft: 'auto' }}>
-            {options.categories.map((c) => (
-              <span key={c.name}>
-                <i style={{ background: c.color }} />
-                {c.name}
-              </span>
-            ))}
+      <div className="agenda">
+        <Card className="card-pad">
+          <div className="flexline month-toolbar">
+            <button className="icon-btn" aria-label="上月" onClick={() => setDay(addMonths(day, -1))}>
+              <ChevronLeft size={18} />
+            </button>
+            <h2>{format(day, 'yyyy 年 M 月')}</h2>
+            <button className="icon-btn" aria-label="下月" onClick={() => setDay(addMonths(day, 1))}>
+              <ChevronRight size={18} />
+            </button>
+            <Button size="sm" onClick={() => setDay(new Date())}>
+              今天
+            </Button>
+            <Select
+              aria-label="筛选人员场地"
+              style={{ width: 150 }}
+              value={staff}
+              onChange={(e) => setStaff(e.target.value)}
+            >
+              <option value="">全部人员 / 场地</option>
+              {resources.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </Select>
+            <div className="flexline" style={{ marginLeft: 'auto' }}>
+              {options.categories.map((c) => (
+                <span key={c.name}>
+                  <i style={{ background: c.color }} />
+                  {c.name}
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
-        {query.isLoading ? (
-          <PageLoader />
-        ) : query.isError ? (
-          <Button onClick={() => query.refetch()}>档期加载失败，重试</Button>
-        ) : (
-          <div className="month-grid">
-            {Array.from('一二三四五六日').map((s) => (
-              <header key={s}>周{s}</header>
-            ))}
-            {days.map((d) => (
-              <div
-                className={
-                  (d.getMonth() !== day.getMonth() ? 'outside ' : '') + (dayKey(d) === dayKey(day) ? 'selected' : '')
-                }
-                key={dayKey(d)}
-              >
-                <button className="date" aria-label={dayKey(d)} onClick={() => setDay(d)}>
-                  {d.getDate()}
-                  {dayKey(d) === dayKey(new Date()) && <small> 今</small>}
-                </button>
-                {forDay(d).map((b) => (
+          {query.isLoading ? (
+            <PageLoader />
+          ) : query.isError ? (
+            <Button onClick={() => query.refetch()}>档期加载失败，重试</Button>
+          ) : (
+            <m.div
+              key={dayKey(start)}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="month-grid"
+              onTouchStart={(e) => {
+                const t = e.touches[0];
+                swipe.current = compact && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+              }}
+              onTouchEnd={(e) => {
+                const t = e.changedTouches[0],
+                  from = swipe.current;
+                swipe.current = null;
+                if (!from) return;
+                const dx = t.clientX - from.x;
+                if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(t.clientY - from.y) * 2)
+                  setDay(addMonths(day, dx < 0 ? 1 : -1));
+              }}
+            >
+              {Array.from('一二三四五六日').map((s) => (
+                <header key={s}>周{s}</header>
+              ))}
+              {days.map((d) => (
+                <div
+                  className={
+                    (d.getMonth() !== day.getMonth() ? 'outside ' : '') + (dayKey(d) === dayKey(day) ? 'selected' : '')
+                  }
+                  key={dayKey(d)}
+                >
                   <button
-                    className="slot"
-                    key={b.id}
-                    title={b.title}
-                    style={{ color: color(b), textDecoration: b.status === 'cancelled' ? 'line-through' : '' }}
-                    onClick={() => open(b)}
+                    className="date"
+                    aria-current={dayKey(d) === dayKey(new Date()) ? 'date' : undefined}
+                    aria-pressed={dayKey(d) === dayKey(day)}
+                    aria-label={dayKey(d)}
+                    onClick={() => setDay(d)}
                   >
-                    <time>{formatTime(b.startAt)}</time> {b.title}
+                    {dayKey(d) === dayKey(day) && <Selection id="month-date" />}
+                    {d.getDate()}
+                    {dayKey(d) === dayKey(new Date()) && <small> 今</small>}
+                    {compact && (
+                      <span className="date-dots">
+                        {forDay(d)
+                          .slice(0, 4)
+                          .map((b) => (
+                            <i key={b.id} style={{ background: color(b) }} />
+                          ))}
+                      </span>
+                    )}
                   </button>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-      <Card className="card-pad" style={{ marginTop: 16 }}>
-        <CardHead
-          title={format(day, 'M 月 d 日') + ' · 当日安排'}
-          action={
-            a?.schedule ? (
-              <Button size="sm" onClick={() => setAdding(true)}>
-                添加安排
-              </Button>
-            ) : null
-          }
-        />
-        {!forDay(day).length && <small>当天暂无安排</small>}
-        {forDay(day).map((b) => (
-          <button className="day-row" key={b.id} onClick={() => open(b)}>
-            <b style={{ color: color(b) }}>
-              {formatTime(b.startAt)} – {formatTime(b.endAt)}　{b.category}
-            </b>
-            <span>
-              {b.title} · {b.customer?.name || b.location}
-            </span>
-            <small>{b.resources?.map((r) => r.name).join('、')}</small>
-            <StatusBadge map={BOOKING_STATUS} status={b.status} />
-          </button>
-        ))}
-      </Card>
+                  {!compact &&
+                    forDay(d).map((b) => (
+                      <button
+                        className="slot"
+                        key={b.id}
+                        title={b.title}
+                        style={{ color: color(b), textDecoration: b.status === 'cancelled' ? 'line-through' : '' }}
+                        onClick={() => open(b)}
+                      >
+                        <time>{formatTime(b.startAt)}</time> {b.title}
+                      </button>
+                    ))}
+                </div>
+              ))}
+            </m.div>
+          )}
+        </Card>
+        <Card className="card-pad" style={{ marginTop: 16 }}>
+          <CardHead
+            title={format(day, 'M 月 d 日') + ' · 当日安排'}
+            action={
+              a?.schedule ? (
+                <Button size="sm" onClick={() => setAdding(true)}>
+                  添加安排
+                </Button>
+              ) : null
+            }
+          />
+          {!query.isLoading && !query.isError && !forDay(day).length && <small>当天暂无安排</small>}
+          {forDay(day).map((b) => (
+            <button className="day-row" key={b.id} onClick={() => open(b)}>
+              <b style={{ color: color(b) }}>
+                {formatTime(b.startAt)} – {formatTime(b.endAt)}　{b.category}
+              </b>
+              <span>
+                {b.title} · {b.customer?.name || b.location}
+              </span>
+              <small>{b.resources?.map((r) => r.name).join('、')}</small>
+              <StatusBadge map={BOOKING_STATUS} status={b.status} />
+            </button>
+          ))}
+        </Card>
+      </div>
       {adding && (
         <NewBooking
           day={dayKey(day)}

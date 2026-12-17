@@ -104,9 +104,9 @@ export function CustomerDetailPage() {
               {customer.level === 'vip' ? <Badge tone="gold">VIP</Badge> : null}
             </h1>
             <div className="profile-meta">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Phone size={12} /> {customer.phone}
-              </span>
+              {customer.phone && <a href={'tel:'+customer.phone} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color:'var(--accent)' }}>
+                <Phone size={14} /> {customer.phone}
+              </a>}
               {customer.wechat ? (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <MessageCircle size={12} /> {customer.wechat}
@@ -255,8 +255,8 @@ export function CustomerDetailPage() {
                     <tbody>
                       {ledger.slice(0, 8).map((entry) => (
                         <tr key={entry.id}>
-                          <td>{formatDate(entry.createdAt, 'M.d')}</td>
-                          <td>
+                          <td data-label="时间">{formatDate(entry.createdAt, 'M.d')}</td>
+                          <td data-label="类型">
                             <Badge
                               tone={
                                 entry.entryType === 'recharge' ? 'green' : entry.entryType === 'consume' ? 'blue' : 'neutral'
@@ -270,13 +270,13 @@ export function CustomerDetailPage() {
                               }
                             </Badge>
                           </td>
-                          <td className="cell-main">{entry.note || entry.cardName || '—'}</td>
-                          <td style={{ textAlign: 'right' }}>
+                          <td data-label="说明" className="cell-main">{entry.note || entry.cardName || '—'}</td>
+                          <td data-label="金额 / 次数" style={{ textAlign: 'right' }}>
                             {entry.amountCents
                               ? money(entry.amountCents, { signed: true })
                               : `${entry.countDelta > 0 ? '+' : ''}${entry.countDelta} 次`}
                           </td>
-                          <td style={{ textAlign: 'right' }}>
+                          <td data-label="余额" style={{ textAlign: 'right' }}>
                             {entry.amountCents ? money(entry.balanceAfterCents) : `${entry.countAfter} 次`}
                           </td>
                         </tr>
@@ -388,7 +388,7 @@ export function CustomerDetailPage() {
               <Card
                 className="card-pad"
                 key={card.id}
-                style={{ background: 'linear-gradient(145deg, #231f19, #171512)', color: 'var(--sidebar-ink)' }}
+                style={{ background: 'linear-gradient(135deg, #263853, #171824)', color: 'white' }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div>
@@ -467,16 +467,16 @@ export function CustomerDetailPage() {
                 <tbody>
                   {cards.map((card) => (
                     <tr key={card.id}>
-                      <td className="cell-main">{card.cardNo}</td>
-                      <td>{card.cardType?.name}</td>
-                      <td>{money(card.balanceCents)}</td>
-                      <td>{card.remainingCount} 次</td>
-                      <td>
+                      <td data-label="卡号" className="cell-main">{card.cardNo}</td>
+                      <td data-label="卡种">{card.cardType?.name}</td>
+                      <td data-label="余额">{money(card.balanceCents)}</td>
+                      <td data-label="剩余次数">{card.remainingCount} 次</td>
+                      <td data-label="状态">
                         <Badge tone={card.status === 'active' ? 'green' : 'neutral'}>
                           {card.status === 'active' ? '正常' : card.status}
                         </Badge>
                       </td>
-                      <td>{formatDate(card.issuedAt, 'yyyy.MM.dd')}</td>
+                      <td data-label="开卡时间">{formatDate(card.issuedAt, 'yyyy.MM.dd')}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -504,15 +504,15 @@ export function CustomerDetailPage() {
               <tbody>
                 {orders.map((order) => (
                   <tr key={order.id}>
-                    <td className="cell-main">{order.orderNo}</td>
-                    <td>{order.type === 'package' ? '套餐' : order.type}</td>
-                    <td>{money(order.totalCents)}</td>
-                    <td>{money(order.paidCents)}</td>
-                    <td>
+                    <td data-label="订单号" className="cell-main">{order.orderNo}</td>
+                    <td data-label="类型">{order.type === 'package' ? '套餐' : order.type}</td>
+                    <td data-label="金额">{money(order.totalCents)}</td>
+                    <td data-label="已收">{money(order.paidCents)}</td>
+                    <td data-label="状态">
                       <StatusBadge map={ORDER_STATUS} status={order.status} />
                     </td>
-                    <td>{formatDate(order.createdAt, 'yyyy.MM.dd HH:mm')}</td>
-                    <td>
+                    <td data-label="创建时间">{formatDate(order.createdAt, 'yyyy.MM.dd HH:mm')}</td>
+                    <td data-label="操作">
                       <div className="cell-actions">
                         <Button
                           variant="ghost"

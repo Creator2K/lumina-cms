@@ -6,10 +6,15 @@ RUN npm install -g pnpm@11 --registry=$NPM_REGISTRY
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm config set registry "$NPM_REGISTRY" && pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm build
+RUN pnpm build && node --test scripts/integration.test.mjs
 
+FROM docker:cli AS cli
 FROM node:24-alpine AS runner
-RUN apk add --no-cache su-exec
+RUN apk add --no-cache su-exec python3
+COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
+RUN docker compose version && python3 -c "import sqlite3"
+COPY deploy/updater.py docker-compose.yml /app/
 WORKDIR /app
 ARG BUILD_SHA
 ARG BUILD_DATE

@@ -1,6 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#191714"/>
-  <circle cx="32" cy="32" r="17" fill="none" stroke="#C3A268" stroke-width="2.4"/>
-  <path d="M32 15 L39.5 27 L48 27 L40.5 39 L44 47 L32 39.5 L20 47 L23.5 39 L16 27 L24.5 27 Z" fill="none" stroke="#F4EEE3" stroke-width="2.2" stroke-linejoin="round"/>
-  <circle cx="32" cy="32" r="3.2" fill="#C3A268"/>
+  <defs><linearGradient id="blue" x2=".8" y2="1"><stop stop-color="#ffb86f"/><stop offset=".32" stop-color="#ff5ba6"/><stop offset=".68" stop-color="#893ff7"/><stop offset="1" stop-color="#4a56e8"/></linearGradient>
+    <radialGradient id="sea" cx=".93" cy=".06" r=".86"><stop stop-color="#65ede2"/><stop offset=".54" stop-color="#26a6ff" stop-opacity=".95"/><stop offset="1" stop-color="#26a6ff" stop-opacity="0"/></radialGradient></defs>
+  <rect width="64" height="64" rx="16" fill="url(#blue)"/>
+  <rect width="64" height="64" rx="16" fill="url(#sea)"/>
+  <g transform="translate(8 8) scale(2)" stroke="white" fill="none" stroke-width="1.45" stroke-linecap="round">
+    <circle cx="12" cy="12" r="10"/><path d="m14.31 8 5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16 3.95 6.06M14.31 16H2.83M16.62 12l-5.74 9.94"/>
+  </g>
 </svg>

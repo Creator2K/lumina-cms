@@ -1,7 +1,9 @@
+import { m } from 'motion/react';
+import { ThemeButton } from '@/components/Appearance';
 import * as React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Aperture, ArrowRight, Eye, EyeOff, Loader2, LockKeyhole, UserRound } from 'lucide-react';
-import { useAuth } from '@/contexts/auth';
+import { useAuth, useBrand } from '@/contexts/auth';
 import { Button, Input } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 
@@ -16,6 +18,7 @@ const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_DEMO_LOGIN === '1'
 
 export function LoginPage() {
   const { login } = useAuth();
+  const brand = useBrand();
   const navigate = useNavigate();
   const location = useLocation();
   const [username, setUsername] = React.useState(SHOW_DEMO ? 'owner' : '');
@@ -45,80 +48,73 @@ export function LoginPage() {
 
   return (
     <div className="login-shell">
-      <section className="login-art">
-        <div className="login-brand">
-          <span className="brand-mark">
-            <Aperture size={23} strokeWidth={1.4} />
-          </span>
-          <div>
-            <div className="brand-name">LUMINA</div>
-            <div className="brand-sub">鹿鸣影像 · Studio OS</div>
-          </div>
-        </div>
-        <div className="login-quote">
-          <div className="eyebrow">Photography Studio Management</div>
-          <h1>把每一次相遇，<br />都留在光里。</h1>
-          <p>客户、档期、套餐与收款，在一处安静地流动。云端同步，随时打开，随时营业。</p>
-        </div>
-        <div className="login-foot">
-          <span>Shanghai · Since 2018</span>
-          <span>Cloud Edition · v0.1</span>
-        </div>
-      </section>
-
-      <section className="login-panel">
+      <ThemeButton />
+      <m.section
+        className="login-panel"
+        initial={{ opacity: 0, y: 22, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.58, ease: [0.16, 1, 0.3, 1] }}
+      >
         <div className="login-card">
-          <div className="login-kicker">Welcome back</div>
-          <h2 className="login-title">登录工作室</h2>
-          <p className="login-sub">使用你的员工账号进入 LUMINA 管理后台。</p>
+          <span className="brand-mark">
+            <Aperture size={46} strokeWidth={1.45} />
+          </span>
+          <h1 className="login-title">{brand}</h1>
+          <p className="login-sub">摄影工作室</p>
 
           <form className="login-form" onSubmit={submit}>
-            {error ? <div className="login-error">{error}</div> : null}
-            <label className="field">
-              <span className="label">账号</span>
-              <div style={{ position: 'relative' }}>
-                <UserRound
-                  size={16}
-                  style={{ position: 'absolute', left: 14, top: 13, color: 'var(--muted)' }}
-                />
-                <Input
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  placeholder={SHOW_DEMO ? 'owner' : '请输入账号'}
-                  autoComplete="username"
-                  style={{ paddingLeft: 40 }}
-                />
-              </div>
-            </label>
-            <label className="field">
-              <span className="label">密码</span>
-              <div style={{ position: 'relative' }}>
-                <LockKeyhole
-                  size={16}
-                  style={{ position: 'absolute', left: 14, top: 13, color: 'var(--muted)' }}
-                />
-                <Input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder={SHOW_DEMO ? 'studio123' : '请输入密码'}
-                  autoComplete="current-password"
-                  style={{ paddingLeft: 40, paddingRight: 42 }}
-                />
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => setShowPassword((value) => !value)}
-                  style={{ position: 'absolute', right: 4, top: 3, width: 34, height: 34 }}
-                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                >
-                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-            </label>
+            {error ? (
+              <m.div
+                role="alert"
+                initial={{ x: -8 }}
+                animate={{ x: [-8, 8, -5, 4, 0] }}
+                transition={{ duration: 0.32 }}
+                className="login-error"
+              >
+                {error}
+              </m.div>
+            ) : null}
+            <div className="credentials">
+              <label className="field">
+                <span className="sr-only">账号</span>
+                <div style={{ position: 'relative' }}>
+                  <UserRound size={16} style={{ position: 'absolute', left: 14, top: 13, color: 'var(--muted)' }} />
+                  <Input
+                    value={username}
+                    onChange={(event) => setUsername(event.target.value)}
+                    placeholder={SHOW_DEMO ? 'owner' : '请输入账号'}
+                    autoComplete="username"
+                    style={{ paddingLeft: 40 }}
+                  />
+                </div>
+              </label>
+              <label className="field">
+                <span className="sr-only">密码</span>
+                <div style={{ position: 'relative' }}>
+                  <LockKeyhole size={16} style={{ position: 'absolute', left: 14, top: 13, color: 'var(--muted)' }} />
+                  <Input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder={SHOW_DEMO ? 'studio123' : '请输入密码'}
+                    autoComplete="current-password"
+                    style={{ paddingLeft: 40, paddingRight: 42 }}
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => setShowPassword((value) => !value)}
+                    style={{ position: 'absolute', right: 4, top: 3, width: 34, height: 34 }}
+                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                  >
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </label>
+            </div>
             <Button type="submit" variant="primary" block disabled={loading} style={{ marginTop: 4 }}>
-              {loading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
               {loading ? '正在登录…' : '进入工作室'}
+              {loading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
             </Button>
           </form>
 
@@ -143,12 +139,8 @@ export function LoginPage() {
               </div>
             </div>
           ) : null}
-
-          <p style={{ marginTop: 22, fontSize: 10, color: 'var(--muted)', lineHeight: 1.6 }}>
-            云端部署版 · 所有业务数据保存在你的云服务器，建议开启每日加密备份。
-          </p>
         </div>
-      </section>
+      </m.section>
     </div>
   );
 }

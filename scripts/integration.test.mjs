@@ -4,16 +4,36 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { nextVersion } from './release-version.mjs';
+test('release version follows stable tags and a higher package baseline', () => {
+  assert.equal(nextVersion('0.3.0', ['v0.1.0', 'v2.1.0-rc']), '0.3.0');
+  assert.equal(nextVersion('0.3.0', ['v0.3.10', 'v0.3.9', 'v0.3.0']), '0.3.11');
+});
 const dir = mkdtempSync(join(tmpdir(), 'lumina-test-'));
 process.env.DATA_DIR = dir;
 delete process.env.INITIAL_OWNER_PASSWORD;
 delete process.env.UPDATE_TOKEN;
 const { app } = await import('../dist/server/server/index.js');
-const { db, setSetting, get, run } = await import('../dist/server/server/db.js');
+const { initDb, db, setSetting, get, run } = await import('../dist/server/server/db.js');
 
 process.once('exit', () => {
   db.close();
   rmSync(dir, { recursive: true, force: true });
+});
+test('upgrade a v2 database atomically and allow repeated starts', () => {
+  const count = get('SELECT COUNT(*) AS n FROM users').n;
+  db.exec(`UPDATE schema_meta SET value='2' WHERE key='version';
+    DROP INDEX idx_events_start;
+    DROP INDEX idx_jobs_status;
+    CREATE TABLE idx_jobs_status(x);`);
+  assert.throws(initDb);
+  assert.equal(get("SELECT value FROM schema_meta WHERE key='version'").value, '2');
+  assert.equal(get("SELECT 1 FROM sqlite_master WHERE name='idx_events_start'"), undefined);
+  db.exec('DROP TABLE idx_jobs_status');
+  initDb();
+  initDb();
+  assert.equal(get("SELECT value FROM schema_meta WHERE key='version'").value, '3');
+  assert.equal(get('SELECT COUNT(*) AS n FROM users').n, count);
 });
 let cookie = '';
 async function call(path, body, status = 200, method = body ? 'POST' : 'GET') {
@@ -27,6 +47,9 @@ async function call(path, body, status = 200, method = body ? 'POST' : 'GET') {
   if (res.headers.has('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0];
   return data;
 }
+await test('public branding returns only the configured display name', async () => {
+  assert.deepEqual(await call('/auth/brand'), { shortName: 'LUMINA' });
+});
 const owner = (await call('/auth/login', { username: 'owner', password: 'studio123' })).user;
 const ownerCookie = cookie;
 const photo = (await call('/users')).find((u) => u.role === 'photographer');
@@ -152,7 +175,7 @@ await test('正式版过滤、历史分页、离线缓存、更新快照与重�
   const d = await call('/updates?page=2&size=5');
   assert.equal(d.latest, '1.0.109');
   assert.equal(d.history[0].version, '1.0.103');
-  assert.equal(d.total, 111);
+  assert.equal(d.total, 112);
   await call('/updates/install', { version: d.latest }, 409);
   setSetting('updateWorker', { heartbeat: Date.now(), previous: '0.1.0' });
   await call('/updates/install', { version: d.latest }, 403);

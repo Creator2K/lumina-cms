@@ -1,4 +1,4 @@
-"""Run beside one Compose project on its Linux host, never inside the web app."""
+"""Dedicated Compose worker. Only this service has access to the Docker socket."""
 import fcntl
 import json
 import os
@@ -38,7 +38,7 @@ def current():
 def switch(ref, expected):
     save(override, {"services": {"app": {"image": ref, "pull_policy": "never"}}})
     docker(*compose, "-f", str(override), "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--force-recreate", "app")
-    for _ in range(40):
+    for _ in range(120):
         try:
             if current() == expected:
                 return
@@ -61,13 +61,18 @@ def execute(job):
     docker("tag", old, backup)
     if action == "install":
         ref = image + ":" + target
-        docker("pull", ref, timeout=900)
+        try:
+            docker("pull", ref, timeout=900)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            print(error, flush=True)
+            return "failed", "镜像下载失败，当前版本未更改。请检查网络后重试。"
+
     elif action == "rollback":
         meta = json.loads(previous.read_text())
         ref = meta["image"]
         if target != meta["version"] or not re.fullmatch(r"lumina-local:[a-f0-9]{16}", ref):
             raise ValueError("missing previous image")
-        docker("image", "inspect", ref)
+        docker("image", "inspect", "--format", "{{.Id}}", ref)
     else:
         raise ValueError("unknown operation")
     try:
@@ -79,9 +84,28 @@ def execute(job):
     return "success", "版本切换成功，当前为 v" + target
 
 
+def bind_host_data(container):
+    # Compose runs inside the worker but bind paths are resolved by the host daemon.
+    source = docker("inspect", "--format",
+                    '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}', container)
+    # Docker Desktop can return a Windows host path even to Linux containers.
+    if re.match(r"^[A-Za-z]:[\\/]", source):
+        source = "/run/desktop/mnt/host/" + source[0].lower() + source[2:].replace("\\", "/")
+        # Never let Compose create an empty database at a guessed mount.
+        local = docker("inspect", "--format", "{{.Image}}", container)
+        docker("run", "--rm", "--mount", "type=bind,source=" + source + ",target=/probe,readonly",
+               "--entrypoint", "test", local, "-f", "/probe/lumina.db")
+    if not source.startswith("/") or ":" in source or "\n" in source:
+        raise ValueError("invalid data mount")
+    os.environ["LUMINA_DATA_DIR"] = source
+
+
 def main():
-    if not docker(*compose, "ps", "-q", "app"):
+    container = docker(*compose, "ps", "-q", "app")
+    if not container:
         raise RuntimeError("Cannot find running app in the selected Compose project")
+    if os.getenv("LUMINA_SIDECAR"):
+        bind_host_data(container)
     lock = (root / ".lumina-worker.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     db = sqlite3.connect((data / "lumina.db").resolve().as_uri() + "?mode=rw", uri=True, timeout=10)
@@ -104,6 +128,9 @@ def main():
                 print(error, flush=True)
                 status, message = "failed", "更新未完成，请检查服务健康状态和更新服务日志"
             with db:
+                if status == "success":
+                    db.execute("INSERT OR REPLACE INTO settings VALUES('updateWorker',?)",
+                               (json.dumps(dict(heartbeat=int(time.time() * 1000), previous=row[2])),))
                 db.execute("UPDATE update_jobs SET status=?, message=? WHERE id=?", (status, message, row[0]))
         time.sleep(3)
 

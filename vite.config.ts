@@ -23,5 +23,13 @@ export default defineConfig({
   build: {
     outDir: 'dist/web',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          motion: ['motion/react'],
+          controls: ['vaul', '@radix-ui/react-dialog', '@radix-ui/react-dropdown-menu'],
+        },
+      },
+    },
   },
 });

@@ -11,11 +11,17 @@ import {
   verifyPassword,
   type AppEnv,
 } from '../auth.js';
-import { get, run } from '../db.js';
+import { get, getSetting, run } from '../db.js';
 
 export const authRoute = new Hono<AppEnv>();
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
+
+authRoute.get('/brand', (c) => {
+  const studio = getSetting('studio', { shortName: '' });
+  const shortName = typeof studio?.shortName === 'string' ? studio.shortName.trim().slice(0, 30) : '';
+  return c.json({ shortName: shortName || 'LUMINA' });
+});
 
 authRoute.post('/login', async (c) => {
   const body = await c.req.json().catch(() => null);

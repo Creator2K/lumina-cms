@@ -3,7 +3,6 @@
 # 使用方式：1Panel → 容器 → 编排 → 创建编排 → 选「编辑」，把本文件内容整段粘贴进去，名称填 lumina。
 # 镜像由 GitHub Actions 构建并推送到 GHCR（见 .github/workflows/docker-publish.yml）；
 # 服务器只需要先 docker login ghcr.io（私有包）或把包设为 public，然后 pull。
-# 想改成服务器本地构建：把 image 换成 lumina-cms:0.1.0，并先按 docs/deploy-1panel.md 第 1B 节 docker build。
 services:
   app:
     # GHCR 要求全小写；换仓库时同步改 .github/workflows/docker-publish.yml 的 env.IMAGE

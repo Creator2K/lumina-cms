@@ -2,6 +2,8 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './studio.css';
+import './appearance.css';
+import { Appearance } from './components/Appearance';
 
 // A tab that was open during a deployment may reference an old route chunk.
 window.addEventListener('vite:preloadError', (event) => {
@@ -15,7 +17,9 @@ window.addEventListener('vite:preloadError', (event) => {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <Appearance>
+      <App />
+    </Appearance>
   </React.StrictMode>,
 );
 

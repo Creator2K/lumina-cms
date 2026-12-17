@@ -1,3 +1,6 @@
+import { m } from 'motion/react';
+import { Selection } from '@/components/Appearance';
+import { usePhone } from '@/lib/device';
 import { Progress, useProjects } from '@/components/Projects';
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,12 +12,14 @@ import { PRIORITY, TASK_TYPE, formatDate, formatTime, friendlyDate } from '@/lib
 import type { Task, User } from '@shared/types';
 
 const COLUMNS: { key: 'todo' | 'doing' | 'done'; label: string; tone: string }[] = [
-  { key: 'todo', label: '待处理', tone: '#C3A268' },
-  { key: 'doing', label: '进行中', tone: '#657A8C' },
-  { key: 'done', label: '已完成', tone: '#6F7E6A' },
+  { key: 'todo', label: '待处理', tone: '#ff9f0a' },
+  { key: 'doing', label: '进行中', tone: '#655de2' },
+  { key: 'done', label: '已完成', tone: '#22ae79' },
 ];
 
 export function TasksPage() {
+  const phone = usePhone();
+  const [view, setView] = React.useState('todo');
   const { data: projects = [] } = useProjects();
   const queryClient = useQueryClient();
   const [assignee, setAssignee] = React.useState('all');
@@ -68,22 +73,38 @@ export function TasksPage() {
         </div>
       </div>
 
-      <Card className="card-pad" style={{ marginBottom: 18 }}>
-        <h3 className="card-title">项目进度</h3>
-        <small>当前负责人勾选完成后，系统会提醒下一位负责人。</small>
-        {!projects.length && <p className="hint">开单后在这里跟进交付。</p>}
-        {projects
-          .filter((p) => assignee === 'all' || p.owners.includes(assignee))
-          .sort((a, b) => Number(a.stage === 4) - Number(b.stage === 4))
-          .map((p) => (
-            <Progress key={p.id} p={p} />
+      {phone && (
+        <div className="switcher">
+          {COLUMNS.map((c) => (
+            <button key={c.key} aria-pressed={view === c.key} onClick={() => setView(c.key)}>
+              {view === c.key && <Selection id="Tasks-mode" />}
+              {c.label} {tasks.filter((t) => t.status === c.key).length}
+            </button>
           ))}
-      </Card>
+          <button aria-pressed={view === 'progress'} onClick={() => setView('progress')}>
+            {view === 'progress' && <Selection id="Tasks-mode" />}
+            项目进度
+          </button>
+        </div>
+      )}
+      {(!phone || view === 'progress') && (
+        <Card className="card-pad" style={{ marginBottom: 18 }}>
+          <h3 className="card-title">项目进度</h3>
+          <small>当前负责人勾选完成后，系统会提醒下一位负责人。</small>
+          {!projects.length && <p className="hint">开单后在这里跟进交付。</p>}
+          {projects
+            .filter((p) => assignee === 'all' || p.owners.includes(assignee))
+            .sort((a, b) => Number(a.stage === 4) - Number(b.stage === 4))
+            .map((p) => (
+              <Progress key={p.id} p={p} />
+            ))}
+        </Card>
+      )}
       {isLoading ? (
         <PageLoader />
       ) : (
-        <div className="kanban">
-          {COLUMNS.map((column) => {
+        <m.div key={phone ? view : 'board'} className="kanban" initial={{ opacity: 0, y: 7 }} animate={{ opacity: 1, y: 0 }}>
+          {COLUMNS.filter((c) => !phone || view === c.key).map((column) => {
             const columnTasks = tasks.filter((task) => task.status === column.key);
             return (
               <div className="kanban-col" key={column.key}>
@@ -118,7 +139,7 @@ export function TasksPage() {
                     <div className="task-card-foot">
                       <span
                         style={{
-                          fontSize: 9.5,
+                          fontSize: 12,
                           color: 'var(--muted)',
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -131,7 +152,7 @@ export function TasksPage() {
                       {task.assignee ? (
                         <Avatar name={task.assignee.name} color={task.assignee.avatarColor} size="sm" />
                       ) : (
-                        <span style={{ fontSize: 9.5, color: 'var(--muted)' }}>未分配</span>
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>未分配</span>
                       )}
                     </div>
                   </button>
@@ -144,7 +165,7 @@ export function TasksPage() {
               </div>
             );
           })}
-        </div>
+        </m.div>
       )}
 
       <NewTaskModal

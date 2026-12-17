@@ -12,6 +12,11 @@ const url = 'https://github.com/' + repo + '/releases';
 const stable = /^v?(\d{1,7}\.\d{1,7}\.\d{1,7})$/;
 const local: Release[] = [
   {
+    version: '0.3.0',
+    date: '',
+    notes: '重新设计工作台和登录页，优化不同设备上的排期、客户和收款操作。\n自动发布版本镜像，一键安装并迁移数据库。',
+  },
+  {
     version: '0.2.0',
     date: '',
     notes:
@@ -20,7 +25,7 @@ const local: Release[] = [
   {
     version: '0.1.0',
     date: '2026-12-11',
-    notes: '首次提供工作室总览、客户、档期、套餐、收款、任务与经营报表。支持 Docker 和 1Panel 部署。',
+    notes: '首次提供工作室总览、客户、档期、套餐、收款、任务与经营报表。支持 Docker 部署。',
   },
 ];
 export function compare(a: string, b: string) {
@@ -101,11 +106,10 @@ updateRoute.post('/check', async (c) => {
       checking = undefined;
     });
     const list = await checking;
-    if (!list.length) throw new Error('暂无正式发布版本');
+
     setSetting('releaseFeed', { list, checkedAt: new Date().toISOString(), error: '' });
   } catch (e) {
-    const error =
-      e instanceof Error && e.message.startsWith('发布源') ? e.message : '没有获取到正式版本，请检查发布源和网络';
+    const error = e instanceof Error && e.message.startsWith('发布源') ? e.message : '暂时无法连接发布源';
     setSetting('releaseFeed', { ...last, checkedAt: new Date().toISOString(), error });
     return c.json({ error }, 502);
   }

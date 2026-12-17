@@ -1,4 +1,4 @@
-const CACHE = 'lumina-shell-v2';
+const CACHE = 'lumina-shell-v4';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['/'])).then(() => self.skipWaiting()));

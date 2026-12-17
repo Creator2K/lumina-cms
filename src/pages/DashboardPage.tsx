@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import NumberFlow from '@number-flow/react';
+import { m, AnimatePresence, useReducedMotion } from 'motion/react';
+import { Selection } from '@/components/Appearance';
 import { Progress, useProjects } from '@/components/Projects';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -6,20 +10,22 @@ import {
   CalendarDays,
   Check,
   ChevronRight,
-  CircleDollarSign,
+  ChartSpline,
+  ChartColumn,
+  UserRoundPlus,
+  Layers3,
   ListTodo,
   Plus,
-  Sparkles,
   Users,
   Wallet,
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { format, startOfWeek, differenceInCalendarDays, addDays } from 'date-fns';
 import { api } from '@/lib/api';
 import { useAuth } from '@/contexts/auth';
 import { Avatar, Badge, Button, Card, CardHead, PageLoader, StatusBadge } from '@/components/ui';
 import { RevenueAreaChart } from '@/components/charts';
 import { avatarColor, BOOKING_STATUS, formatTime, friendlyDate, money } from '@/lib/format';
-import type { DashboardData, Task } from '@shared/types';
+import type { DashboardData, Task, Booking } from '@shared/types';
 import { toast } from 'sonner';
 
 function greeting() {
@@ -64,251 +70,96 @@ export function DashboardPage() {
     );
 
   const date = new Date();
-  const todayLabel = `${format(date, 'M 月 d 日')} · ${['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][date.getDay()]}`;
-
+  const countMine = pending.filter((p) => p.owners[p.stage] === user?.id).length;
+  const metrics = [
+    {
+      key: 'today',
+      title: '今日预约',
+      value: data.today.bookings,
+      icon: CalendarDays,
+      info: data.todayBookings.length ? '首场 ' + formatTime(data.todayBookings[0].startAt) : '今天暂无拍摄',
+      to: '/calendar',
+    },
+    {
+      key: 'income',
+      title: '本月净收款',
+      value: data.month.revenueCents / 100,
+      icon: Wallet,
+      info: '今日 ' + money(data.today.revenueCents, { compact: true }),
+      to: '/finance',
+    },
+    {
+      key: 'customers',
+      title: '客户档案',
+      value: data.month.customers,
+      icon: Users,
+      info: '今日新增 ' + data.today.newCustomers + ' 位',
+      to: '/customers',
+    },
+    {
+      key: 'progress',
+      title: '项目进行中',
+      value: pending.length,
+      icon: Layers3,
+      info: '待我处理 ' + countMine + ' 项',
+      to: '/tasks',
+    },
+    { key: 'todo', title: '待办任务', value: data.today.pendingTasks, icon: ListTodo, info: '待处理与进行中', to: '/tasks' },
+  ].filter((item) => show(item.key) && !(item.key === 'todo' && show('next')));
   return (
-    <div className="page">
-      <div className="dashboard-hero">
-        <div className="hero-copy">
-          <div className="eyebrow">LUMINA STUDIO · TODAY</div>
-          <h2>
-            {greeting()}，{user?.name}。
-          </h2>
+    <div className="page home">
+      <div className="welcome">
+        <div>
+          <h1>
+            {greeting()}，{user?.name}
+          </h1>
           <p>
-            {user?.job} · {todayLabel}
+            {format(date, 'M月d日')}　星期{'日一二三四五六'[date.getDay()]}
           </p>
         </div>
-        <div className="hero-meta">
-          <div className="hero-date">
-            {format(date, 'dd')}
-            <small>{todayLabel}</small>
-          </div>
-          <div className="hero-quick">
-            {a?.schedule && (
-              <Button variant="ghost" size="sm" icon={<Plus size={13} />} onClick={() => navigate('/calendar?new=1')}>
-                新增预约
-              </Button>
-            )}
-            {a?.editClients && (
-              <Button variant="ghost" size="sm" icon={<Users size={13} />} onClick={() => navigate('/customers?new=1')}>
-                新增客户
-              </Button>
-            )}
-          </div>
+        <div className="hero-quick">
+          {a?.schedule && (
+            <Button variant="primary" icon={<Plus size={17} />} onClick={() => navigate('/calendar?new=1')}>
+              新增预约
+            </Button>
+          )}
+          {a?.editClients && (
+            <Button icon={<UserRoundPlus size={16} />} onClick={() => navigate('/customers?new=1')}>
+              新增客户
+            </Button>
+          )}
         </div>
       </div>
-
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(180px,100%),1fr))' }}>
-        {show('today') && (
-          <Card className="stat-card card-hover">
-            <div className="stat-top">
-              <div>
-                <div className="stat-label">今日预约</div>
-                <div className="stat-value">
-                  {data.today.bookings}
-                  <small> 组</small>
-                </div>
-              </div>
-              <span className="stat-icon">
-                <CalendarDays size={18} />
+      {!!metrics.length && (
+        <section className="metrics card" aria-label="经营概览">
+          {metrics.map(({ key, title, value, icon: Icon, info, to }, i) => (
+            <m.button
+              key={key}
+              title={info}
+              onClick={() => navigate(to)}
+              className={'metric ' + key}
+              whileTap={{ scale: 0.96 }}
+              initial={{ y: 9, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ delay: i * 0.045, duration: 0.32 }}
+            >
+              <span className="metric-symbol">
+                <Icon size={18} />
               </span>
-            </div>
-            <div className="stat-foot">
-              <span className="trend-up">今日档期</span> · 按计划进行
-            </div>
-          </Card>
-        )}
-        {show('income') && (
-          <Card className="stat-card card-hover">
-            <div className="stat-top">
-              <div>
-                <div className="stat-label">本月净收款</div>
-                <div className="stat-value">{money(data.month.revenueCents, { compact: true })}</div>
-              </div>
-              <span className="stat-icon sage">
-                <Wallet size={18} />
-              </span>
-            </div>
-            <div className="stat-foot">
-              <span className="trend-up">+{data.month.bookings} 组</span> · 本月已确认档期
-            </div>
-          </Card>
-        )}
-        {show('customers') && (
-          <Card className="stat-card card-hover">
-            <div className="stat-top">
-              <div>
-                <div className="stat-label">客户档案</div>
-                <div className="stat-value">
-                  {data.month.customers}
-                  <small> 位</small>
-                </div>
-              </div>
-              <span className="stat-icon blue">
-                <Users size={18} />
-              </span>
-            </div>
-            <div className="stat-foot">
-              今日新增 <span className="trend-up">{data.today.newCustomers}</span> 位
-            </div>
-          </Card>
-        )}
-        {show('progress') && (
-          <Card className="stat-card card-hover">
-            <div className="stat-label">项目进度</div>
-            <div className="stat-value">
-              {pending.length}
-              <small> 个进行中</small>
-            </div>
-            <div className="stat-foot">当前待我处理 {pending.filter((p) => p.owners[p.stage] === user?.id).length} 项</div>
-          </Card>
-        )}
-        {show('todo') && (
-          <Card className="stat-card card-hover">
-            <div className="stat-top">
-              <div>
-                <div className="stat-label">待办任务</div>
-                <div className="stat-value">
-                  {data.today.pendingTasks}
-                  <small> 件</small>
-                </div>
-              </div>
-              <span className="stat-icon gold">
-                <ListTodo size={18} />
-              </span>
-            </div>
-            <div className="stat-foot">待处理与进行中的任务</div>
-          </Card>
-        )}
-      </div>
-
+              <span className="metric-title">{title}</span>
+              <strong>
+                <Figure value={value} currency={key === 'income'} />
+              </strong>
+              <small>{info}</small>
+            </m.button>
+          ))}
+        </section>
+      )}
       <div className="dashboard-grid">
         <div className="dashboard-stack">
-          {show('calendar') && (
-            <Card className="card-pad">
-              <CardHead
-                title="今日档期"
-                subtitle={todayLabel}
-                action={
-                  <Link to="/calendar" className="btn btn-ghost btn-sm">
-                    查看日历 <ChevronRight size={13} />
-                  </Link>
-                }
-              />
-              {data.todayBookings.length ? (
-                <div className="timeline-list">
-                  {data.todayBookings.map((booking) => (
-                    <button
-                      key={booking.id}
-                      className="timeline-item"
-                      style={{ border: 0, background: 'transparent', textAlign: 'left', width: '100%' }}
-                      onClick={() => navigate('/calendar')}
-                    >
-                      <div className="timeline-time">
-                        {formatTime(booking.startAt)}
-                        <small>{formatTime(booking.endAt)} 结束</small>
-                      </div>
-                      <div className="timeline-body">
-                        <div className="timeline-title">
-                          {booking.title}
-                          <StatusBadge map={BOOKING_STATUS} status={booking.status} />
-                        </div>
-                        <div className="timeline-meta">
-                          {[booking.customer?.name, booking.customer?.phone, booking.location || '门店']
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </div>
-                        <div className="timeline-avatars">
-                          {(booking.resources || []).map((resource) => (
-                            <span className="resource-chip" key={resource.id}>
-                              <span className="resource-dot" style={{ background: resource.color }} />
-                              {resource.name}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="empty" style={{ padding: '28px 0' }}>
-                  <div className="empty-icon">
-                    <Sparkles size={20} />
-                  </div>
-                  <h4>今天没有预约</h4>
-                  <p>适合整理客片，或者给老客户发一条问候。</p>
-                </div>
-              )}
-            </Card>
-          )}
-
-          {show('trend') && (
-            <Card className="card-pad">
-              <CardHead
-                title="近 7 日净收款"
-                subtitle="按收款时间统计"
-                action={
-                  <span className="badge badge-gold no-dot">
-                    <CircleDollarSign size={11} />{' '}
-                    {money(
-                      data.revenueTrend.reduce((sum, item) => sum + item.revenue, 0),
-                      { compact: true },
-                    )}
-                  </span>
-                }
-              />
-              <RevenueAreaChart data={data.revenueTrend} />
-            </Card>
-          )}
-        </div>
-
-        <div className="dashboard-stack">
-          {show('next') && (
-            <Card className="card-pad">
-              <CardHead
-                title="接下来要做"
-                subtitle="项目进度与待办事件"
-                action={
-                  <Link to="/tasks" className="btn btn-ghost btn-sm">
-                    全部 <ChevronRight size={13} />
-                  </Link>
-                }
-              />
-              <div>
-                {[...pending]
-                  .sort((x, y) => Number(y.owners[y.stage] === user?.id) - Number(x.owners[x.stage] === user?.id))
-                  .slice(0, 4)
-                  .map((p) => (
-                    <Progress key={p.id} p={p} />
-                  ))}
-                {data.upcomingTasks.map((task) => (
-                  <div className="task-mini" key={task.id}>
-                    <button
-                      className={`task-check ${task.status === 'done' ? 'done' : ''}`}
-                      onClick={() => toggleTask.mutate(task)}
-                      aria-label="切换任务状态"
-                    >
-                      <Check size={11} />
-                    </button>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="title">{task.title}</div>
-                      <div className="meta">
-                        {task.assignee?.name || '未分配'} · {friendlyDate(task.dueAt)} {formatTime(task.dueAt)}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {!data.upcomingTasks.length && !pending.length ? (
-                  <div className="empty" style={{ padding: '24px 0' }}>
-                    <h4>暂无待办</h4>
-                  </div>
-                ) : null}
-              </div>
-            </Card>
-          )}
-
+          {show('calendar') && <Schedule today={data.todayBookings} />}
           {show('recent') && (
-            <Card className="card-pad">
+            <Card className="card-pad recent">
               <CardHead
                 title="最近建档"
                 subtitle="新客户与复购客户"
@@ -346,6 +197,59 @@ export function DashboardPage() {
               </div>
             </Card>
           )}
+        </div>
+        <div className="dashboard-stack">
+          {show('trend') && <Trend data={data.revenueTrend} />}
+          {show('next') && (
+            <Card className="card-pad next">
+              <CardHead
+                title={show('todo') ? '待办任务 · ' + data.today.pendingTasks : '接下来要做'}
+                action={
+                  <Link to="/tasks" className="btn btn-ghost btn-sm">
+                    全部 <ChevronRight size={13} />
+                  </Link>
+                }
+              />
+              <div>
+                {[...pending]
+                  .sort((x, y) => Number(y.owners[y.stage] === user?.id) - Number(x.owners[x.stage] === user?.id))
+                  .slice(0, 4)
+                  .map((p) => (
+                    <Progress key={p.id} p={p} />
+                  ))}
+                <AnimatePresence initial={false}>
+                  {data.upcomingTasks.map((task) => (
+                    <m.div
+                      layout="position"
+                      exit={{ opacity: 0, x: 16, transition: { duration: 0.18 } }}
+                      className="task-mini"
+                      key={task.id}
+                    >
+                      <button
+                        className={`task-check ${task.status === 'done' ? 'done' : ''}`}
+                        disabled={toggleTask.isPending}
+                        onClick={() => toggleTask.mutate(task)}
+                        aria-label="切换任务状态"
+                      >
+                        <Check size={11} />
+                      </button>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="title">{task.title}</div>
+                        <div className="meta">
+                          {task.assignee?.name || '未分配'} · {friendlyDate(task.dueAt)} {formatTime(task.dueAt)}
+                        </div>
+                      </div>
+                    </m.div>
+                  ))}
+                </AnimatePresence>
+                {!data.upcomingTasks.length && !pending.length ? (
+                  <div className="empty" style={{ padding: '24px 0' }}>
+                    <h4>暂无待办</h4>
+                  </div>
+                ) : null}
+              </div>
+            </Card>
+          )}
 
           {show('activity') && (
             <Card className="card-pad">
@@ -366,5 +270,136 @@ export function DashboardPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+function Figure({ value, currency = false }: { value: number; currency?: boolean }) {
+  const reduced = useReducedMotion();
+  const compact = currency && Math.abs(value) >= 100000;
+  return (
+    <NumberFlow
+      locales="zh-CN"
+      value={compact ? value / 10000 : value}
+      prefix={currency ? '¥' : ''}
+      suffix={compact ? '万' : ''}
+      animated={!reduced}
+      format={{ maximumFractionDigits: compact ? 1 : 2 }}
+    />
+  );
+}
+
+function Trend({ data }: { data: DashboardData['revenueTrend'] }) {
+  const [bars, setBars] = useState(false);
+  const total = data.reduce((sum, day) => sum + day.revenue, 0);
+  return (
+    <Card className="card-pad trend">
+      <CardHead
+        title="近 7 日净收款"
+        action={
+          <div className="tabs chart-options">
+            {([ChartSpline, ChartColumn] as const).map((Icon, index) => (
+              <button
+                key={index}
+                className="tab"
+                aria-pressed={bars === !!index}
+                aria-label={index ? '柱状图' : '折线图'}
+                onClick={() => setBars(!!index)}
+              >
+                {bars === !!index && <Selection id="chart-mode" />}
+                <Icon size={16} />
+              </button>
+            ))}
+          </div>
+        }
+      />
+      <strong>
+        <Figure value={total / 100} currency />
+      </strong>
+      <RevenueAreaChart data={data} bars={bars} height={155} />
+    </Card>
+  );
+}
+
+function Schedule({ today }: { today: DashboardData['todayBookings'] }) {
+  const [offset, setOffset] = useState(0);
+  const day = new Date();
+  const start = startOfWeek(day, { weekStartsOn: 1 });
+  const week = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const key = (d: Date) => format(d, 'yyyy-MM-dd');
+  const selected = key(addDays(day, offset));
+  const range = '?from=' + key(start) + '&to=' + key(addDays(start, 7));
+  const schedule = useQuery<Booking[]>({
+    queryKey: ['bookings', 'week', range],
+    queryFn: () => api.get('/bookings' + range),
+  });
+  const bookingsFor = (d: string) =>
+    d === key(day)
+      ? today
+      : (schedule.data || []).filter(
+          (b) => !['cancelled', 'no_show'].includes(b.status) && b.startAt.slice(0, 10) <= d && b.endAt > d + ' 00:00:00',
+        );
+  const entries = bookingsFor(selected);
+  const pending = offset !== 0 && schedule.isLoading;
+  const error = offset !== 0 && schedule.isError;
+  return (
+    <Card className="card-pad shoot-plan">
+      <CardHead
+        title={offset === 0 ? '今日档期' : format(addDays(day, offset), 'M月d日') + ' 档期'}
+        action={
+          <Link to={'/calendar?day=' + selected} className="btn btn-sm btn-ghost">
+            查看日历
+            <ChevronRight size={15} />
+          </Link>
+        }
+      />
+      <div className="week">
+        {week.map((d, i) => {
+          const date = key(d);
+          return (
+            <button
+              key={date}
+              aria-label={date}
+              aria-pressed={date === selected}
+              onClick={() => setOffset(differenceInCalendarDays(d, day))}
+            >
+              {date === selected && <Selection id="week-selection" />}
+              <span>{'一二三四五六日'[i]}</span>
+              <b>{d.getDate()}</b>
+              <i className={bookingsFor(date).length ? 'has-plan' : ''} />
+            </button>
+          );
+        })}
+      </div>
+      <m.div key={selected} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} className="shoots">
+        {pending ? (
+          <div className="skeleton" style={{ height: 120 }} />
+        ) : error ? (
+          <Button onClick={() => schedule.refetch()}>档期加载失败，重试</Button>
+        ) : entries.length ? (
+          entries.map((b) => (
+            <Link className="shoot" key={b.id} to={'/calendar?day=' + selected + '&booking=' + encodeURIComponent(b.id)}>
+              <div className="hours">
+                <b>{formatTime(b.startAt)}</b>
+                <small>{formatTime(b.endAt)}</small>
+              </div>
+              <div className="shoot-body">
+                <b>{b.title}</b>
+                <small>
+                  {[...new Set([b.customer?.name, b.location, ...(b.resources || []).map((r) => r.name)])]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+              </div>
+              <StatusBadge map={BOOKING_STATUS} status={b.status} />
+            </Link>
+          ))
+        ) : (
+          <div className="empty">
+            <CalendarDays size={28} />
+            <h4>当天暂无预约</h4>
+          </div>
+        )}
+      </m.div>
+    </Card>
   );
 }

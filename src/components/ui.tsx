@@ -1,3 +1,7 @@
+import { m, type HTMLMotionProps } from 'motion/react';
+import { Drawer as Sheet } from 'vaul';
+import { usePhone } from '@/lib/device';
+import { Selection } from './Appearance';
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
@@ -5,7 +9,8 @@ import { Check, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/format';
 
 /* ---------------- Button ---------------- */
-type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
+type ButtonProps = Omit<HTMLMotionProps<'button'>, 'children'> & {
+  children?: React.ReactNode;
   variant?: 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger';
   size?: 'md' | 'sm';
   icon?: React.ReactNode;
@@ -14,7 +19,8 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
 
 export function Button({ className, variant = 'secondary', size = 'md', icon, block, children, ...props }: ButtonProps) {
   return (
-    <button
+    <m.button
+      whileTap={props.disabled ? undefined : { scale: 0.96 }}
       className={cn(
         'btn',
         variant === 'primary' && 'btn-primary',
@@ -30,7 +36,7 @@ export function Button({ className, variant = 'secondary', size = 'md', icon, bl
     >
       {icon}
       {children}
-    </button>
+    </m.button>
   );
 }
 
@@ -129,11 +135,12 @@ export function Field({
   );
 }
 
-export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
-  function Input({ className, ...props }, ref) {
-    return <input ref={ref} className={cn('input', className)} {...props} />;
-  },
-);
+export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input(
+  { className, ...props },
+  ref,
+) {
+  return <input ref={ref} className={cn('input', className)} {...props} />;
+});
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
   function Textarea({ className, ...props }, ref) {
@@ -167,26 +174,48 @@ export function Modal({
   wide?: boolean;
   footer?: React.ReactNode;
 }) {
+  const phone = usePhone();
+  const content = (
+    <>
+      <div className="dialog-header">
+        {phone && <Sheet.Handle className="sheet-handle" />}
+        <div>
+          <DialogPrimitive.Title className="dialog-title">{title}</DialogPrimitive.Title>
+          {subtitle ? <DialogPrimitive.Description className="dialog-sub">{subtitle}</DialogPrimitive.Description> : null}
+        </div>
+        <DialogPrimitive.Close asChild>
+          <button className="icon-btn" aria-label="关闭">
+            <X size={17} />
+          </button>
+        </DialogPrimitive.Close>
+      </div>
+      {children}
+      {footer ? <div className="form-actions">{footer}</div> : null}
+    </>
+  );
+  if (phone)
+    return (
+      <Sheet.Root open={open} onOpenChange={onOpenChange} handleOnly repositionInputs={false}>
+        <Sheet.Portal>
+          <Sheet.Overlay className="overlay" />
+          <Sheet.Content className={cn('dialog', wide && 'wide')} {...(!subtitle && { 'aria-describedby': undefined })}>
+            {content}
+          </Sheet.Content>
+        </Sheet.Portal>
+      </Sheet.Root>
+    );
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="overlay" />
-        <DialogPrimitive.Content className={cn('dialog', wide && 'wide')}>
-          <div className="dialog-header">
-            <div>
-              <DialogPrimitive.Title className="dialog-title">{title}</DialogPrimitive.Title>
-              {subtitle ? (
-                <DialogPrimitive.Description className="dialog-sub">{subtitle}</DialogPrimitive.Description>
-              ) : null}
-            </div>
-            <DialogPrimitive.Close asChild>
-              <button className="icon-btn" aria-label="关闭">
-                <X size={17} />
-              </button>
-            </DialogPrimitive.Close>
-          </div>
-          {children}
-          {footer ? <div className="form-actions">{footer}</div> : null}
+        <DialogPrimitive.Content asChild {...(!subtitle && { 'aria-describedby': undefined })}>
+          <m.div
+            className={cn('dialog', wide && 'wide')}
+            initial={{ scale: 0.94, opacity: 0, y: 12 }}
+            animate={{ scale: 1, opacity: 1, y: 0 }}
+          >
+            {content}
+          </m.div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -248,15 +277,18 @@ export function Tabs<T extends string>({
   items: { value: T; label: React.ReactNode }[];
   className?: string;
 }) {
+  const id = React.useId();
   return (
     <div className={cn('tabs', className)}>
       {items.map((item) => (
         <button
           key={item.value}
           type="button"
+          aria-pressed={value === item.value}
           className={cn('tab', value === item.value && 'active')}
           onClick={() => onChange(item.value)}
         >
+          {value === item.value && <Selection id={id} />}
           {item.label}
         </button>
       ))}
@@ -294,10 +326,7 @@ export function DropdownItem({
   danger?: boolean;
 }) {
   return (
-    <DropdownMenuPrimitive.Item
-      className={cn('dropdown-item', danger && 'danger')}
-      onSelect={onSelect}
-    >
+    <DropdownMenuPrimitive.Item className={cn('dropdown-item', danger && 'danger')} onSelect={onSelect}>
       {children}
     </DropdownMenuPrimitive.Item>
   );

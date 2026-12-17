@@ -1,8 +1,11 @@
+import { m } from 'motion/react';
+import { Selection } from '@/components/Appearance';
 import { Pager } from '@/components/Pager';
 import { Owners } from '@/components/Projects';
 import { useAuth } from '@/contexts/auth';
 import { useSearchParams } from 'react-router-dom';
 import type { Booking, MemberCard, Resource } from '@shared/types';
+import { usePhone } from '@/lib/device';
 import * as React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
@@ -47,6 +50,8 @@ type Daily = {
 };
 
 export function FinancePage() {
+  const phone = usePhone();
+  const [view, setView] = React.useState(0);
   const access = useAuth().user?.access;
   const queryClient = useQueryClient();
   const [orderOpen, setOrderOpen] = React.useState(false);
@@ -172,208 +177,233 @@ export function FinancePage() {
         </Card>
       </div>
 
-      <div className="finance-grid" style={{ marginTop: 16 }}>
-        <Card>
-          <div
-            style={{
-              padding: '18px 20px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              flexWrap: 'wrap',
-            }}
-          >
-            <CardHead title="订单流水" subtitle={`${result?.total || 0} 笔订单 · 按创建时间倒序`} />
-            <div className="filter-row">
-              {[
-                { value: 'all', label: '全部' },
-                { value: 'pending', label: '待收款' },
-                { value: 'partial', label: '部分' },
-                { value: 'paid', label: '已结清' },
-                { value: 'refunded', label: '已退款' },
-              ].map((item) => (
-                <button
-                  key={item.value}
-                  className={`filter-chip ${statusFilter === item.value ? 'active' : ''}`}
-                  onClick={() => {
-                    go(1);
-                    setStatusFilter(item.value);
+      {phone && (
+        <div className="switcher">
+          {['订单收款', '日结', '储值流水'].map((label, i) => (
+            <button key={label} aria-pressed={view === i} onClick={() => setView(i)}>
+              {view === i && <Selection id="Finance-mode" />}
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <m.div key={phone ? view : 'board'} initial={{ opacity: 0, y: 7 }} animate={{ opacity: 1, y: 0 }}>
+        {(!phone || view !== 2) && (
+          <div className="finance-grid" style={{ marginTop: 16 }}>
+            {(!phone || view === 0) && (
+              <Card>
+                <div
+                  style={{
+                    padding: '18px 20px 12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
                   }}
                 >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          {isLoading ? (
-            <PageLoader />
-          ) : (
-            <div className="table-wrap">
-              {!filteredOrders.length && (
-                <p className="empty">
-                  {booking && statusFilter === 'all' ? '该预约还没有订单，可点击新增订单关联。' : '暂无符合条件的订单'}
-                </p>
-              )}
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>订单 / 客户</th>
-                    <th>金额</th>
-                    <th>已收</th>
-                    <th>状态</th>
-                    <th>时间</th>
-                    <th style={{ textAlign: 'right' }}>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredOrders.map((order) => (
-                    <tr key={order.id}>
-                      <td>
-                        <div className="cell-person">
-                          <Avatar name={order.customer?.name} color="#B2603C" size="sm" />
-                          <div>
-                            <div className="name">{order.orderNo}</div>
-                            <div className="sub">{order.items?.map((i) => i.name).join('、')}</div>
-                            <div className="sub">
-                              {order.customer?.name} · {order.type === 'package' ? '套餐' : order.type}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="cell-main">{money(order.totalCents)}</td>
-                      <td>{money(order.paidCents)}</td>
-                      <td>
-                        <StatusBadge map={ORDER_STATUS} status={order.status} />
-                      </td>
-                      <td>{formatDate(order.createdAt, 'M.d')}</td>
-                      <td>
-                        <div className="cell-actions">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setPaymentOrder(order)}
-                            disabled={order.status === 'cancelled'}
-                          >
-                            {order.status === 'paid' ? '退款' : '收款'} <ChevronRight size={12} />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {result && (
-            <Pager
-              {...result}
-              sizes={[10, 20, 50, 100]}
-              change={(n, s) => {
-                go(n);
-                resize(s);
-              }}
-            />
-          )}
-        </Card>
-
-        <div style={{ display: 'grid', gap: 16 }}>
-          <Card className="card-pad">
-            <CardHead
-              title="今日净收款"
-              subtitle={daily ? formatDate(daily.date, 'yyyy 年 M 月 d 日') : ''}
-              action={<Badge tone="green">{daily?.session ? '已日结' : '待日结'}</Badge>}
-            />
-            <div className="daily-close">
-              <div className="daily-total">
-                <div className="k">今日实收</div>
-                <div className="v">{money(daily?.totalCents || 0)}</div>
-              </div>
-              <MethodBars
-                data={Object.entries(daily?.methods || {}).map(([method, amountCents]) => ({ method, amountCents }))}
-              />
-              <Button variant="secondary" block onClick={() => setCloseOpen(true)}>
-                进行日结
-              </Button>
-            </div>
-          </Card>
-
-          <Card className="card-pad">
-            <CardHead title="近期净收款" subtitle="按日汇总" />
-            {!access?.reports ? (
-              <small>需要经营报表权限</small>
-            ) : report ? (
-              <RevenueAreaChart data={report.revenueTrend.slice(-14)} height={190} />
-            ) : (
-              <div className="skeleton" style={{ height: 190 }} />
-            )}
-          </Card>
-        </div>
-      </div>
-
-      <Card className="card-pad" style={{ marginTop: 16 }}>
-        <CardHead
-          title="储值卡流水"
-          subtitle="充值、消费与开卡记录"
-          action={
-            <Badge tone="neutral" dot={false}>
-              {ledger.length} 条
-            </Badge>
-          }
-        />
-        {ledger.length ? (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>客户</th>
-                  <th>类型</th>
-                  <th>卡种</th>
-                  <th>说明</th>
-                  <th style={{ textAlign: 'right' }}>变动</th>
-                  <th style={{ textAlign: 'right' }}>余额 / 次数</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ledger.map((entry) => (
-                  <tr key={entry.id}>
-                    <td>{formatDateTime(entry.createdAt)}</td>
-                    <td className="cell-main">{entry.customerName}</td>
-                    <td>
-                      <Badge
-                        tone={entry.entryType === 'recharge' ? 'green' : entry.entryType === 'consume' ? 'blue' : 'neutral'}
-                        dot={false}
+                  <CardHead title="订单流水" subtitle={`${result?.total || 0} 笔订单 · 按创建时间倒序`} />
+                  <div className="filter-row">
+                    {[
+                      { value: 'all', label: '全部' },
+                      { value: 'pending', label: '待收款' },
+                      { value: 'partial', label: '部分' },
+                      { value: 'paid', label: '已结清' },
+                      { value: 'refunded', label: '已退款' },
+                    ].map((item) => (
+                      <button
+                        key={item.value}
+                        className={`filter-chip ${statusFilter === item.value ? 'active' : ''}`}
+                        onClick={() => {
+                          go(1);
+                          setStatusFilter(item.value);
+                        }}
                       >
-                        {
-                          ({ recharge: '充值', consume: '消费', issue: '开卡', refund: '退款', adjust: '调整' } as any)[
-                            entry.entryType
-                          ]
-                        }
-                      </Badge>
-                    </td>
-                    <td>{entry.cardName || '—'}</td>
-                    <td>{entry.note || '—'}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      {entry.amountCents
-                        ? money(entry.amountCents, { signed: true })
-                        : `${entry.countDelta > 0 ? '+' : ''}${entry.countDelta} 次`}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {entry.amountCents ? money(entry.balanceAfterCents) : `${entry.countAfter} 次`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="empty" style={{ padding: 30 }}>
-            <h4>暂无储值流水</h4>
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {isLoading ? (
+                  <PageLoader />
+                ) : (
+                  <div className="table-wrap">
+                    {!filteredOrders.length && (
+                      <p className="empty">
+                        {booking && statusFilter === 'all' ? '该预约还没有订单，可点击新增订单关联。' : '暂无符合条件的订单'}
+                      </p>
+                    )}
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>订单 / 客户</th>
+                          <th>金额</th>
+                          <th>已收</th>
+                          <th>状态</th>
+                          <th>时间</th>
+                          <th style={{ textAlign: 'right' }}>操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredOrders.map((order) => (
+                          <tr key={order.id}>
+                            <td data-label="订单 / 客户">
+                              <div className="cell-person">
+                                <Avatar name={order.customer?.name} color="#087aff" size="sm" />
+                                <div>
+                                  <div className="name">{order.orderNo}</div>
+                                  <div className="sub">{order.items?.map((i) => i.name).join('、')}</div>
+                                  <div className="sub">
+                                    {order.customer?.name} · {order.type === 'package' ? '套餐' : order.type}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td data-label="金额" className="cell-main">
+                              {money(order.totalCents)}
+                            </td>
+                            <td data-label="已收">{money(order.paidCents)}</td>
+                            <td data-label="状态">
+                              <StatusBadge map={ORDER_STATUS} status={order.status} />
+                            </td>
+                            <td data-label="时间">{formatDate(order.createdAt, 'M.d')}</td>
+                            <td data-label="操作">
+                              <div className="cell-actions">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setPaymentOrder(order)}
+                                  disabled={order.status === 'cancelled'}
+                                >
+                                  {order.status === 'paid' ? '退款' : '收款'} <ChevronRight size={12} />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {result && (
+                  <Pager
+                    {...result}
+                    sizes={[10, 20, 50, 100]}
+                    change={(n, s) => {
+                      go(n);
+                      resize(s);
+                    }}
+                  />
+                )}
+              </Card>
+            )}
+
+            {(!phone || view === 1) && (
+              <div style={{ display: 'grid', gap: 16 }}>
+                <Card className="card-pad">
+                  <CardHead
+                    title="今日净收款"
+                    subtitle={daily ? formatDate(daily.date, 'yyyy 年 M 月 d 日') : ''}
+                    action={<Badge tone="green">{daily?.session ? '已日结' : '待日结'}</Badge>}
+                  />
+                  <div className="daily-close">
+                    <div className="daily-total">
+                      <div className="k">今日实收</div>
+                      <div className="v">{money(daily?.totalCents || 0)}</div>
+                    </div>
+                    <MethodBars
+                      data={Object.entries(daily?.methods || {}).map(([method, amountCents]) => ({ method, amountCents }))}
+                    />
+                    <Button variant="secondary" block onClick={() => setCloseOpen(true)}>
+                      进行日结
+                    </Button>
+                  </div>
+                </Card>
+
+                <Card className="card-pad">
+                  <CardHead title="近期净收款" subtitle="按日汇总" />
+                  {!access?.reports ? (
+                    <small>需要经营报表权限</small>
+                  ) : report ? (
+                    <RevenueAreaChart data={report.revenueTrend.slice(-14)} height={190} />
+                  ) : (
+                    <div className="skeleton" style={{ height: 190 }} />
+                  )}
+                </Card>
+              </div>
+            )}
           </div>
         )}
-      </Card>
 
+        {(!phone || view === 2) && (
+          <Card className="card-pad" style={{ marginTop: 16 }}>
+            <CardHead
+              title="储值卡流水"
+              subtitle="充值、消费与开卡记录"
+              action={
+                <Badge tone="neutral" dot={false}>
+                  {ledger.length} 条
+                </Badge>
+              }
+            />
+            {ledger.length ? (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>客户</th>
+                      <th>类型</th>
+                      <th>卡种</th>
+                      <th>说明</th>
+                      <th style={{ textAlign: 'right' }}>变动</th>
+                      <th style={{ textAlign: 'right' }}>余额 / 次数</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ledger.map((entry) => (
+                      <tr key={entry.id}>
+                        <td data-label="时间">{formatDateTime(entry.createdAt)}</td>
+                        <td data-label="客户" className="cell-main">
+                          {entry.customerName}
+                        </td>
+                        <td data-label="类型">
+                          <Badge
+                            tone={
+                              entry.entryType === 'recharge' ? 'green' : entry.entryType === 'consume' ? 'blue' : 'neutral'
+                            }
+                            dot={false}
+                          >
+                            {
+                              ({ recharge: '充值', consume: '消费', issue: '开卡', refund: '退款', adjust: '调整' } as any)[
+                                entry.entryType
+                              ]
+                            }
+                          </Badge>
+                        </td>
+                        <td data-label="卡种">{entry.cardName || '—'}</td>
+                        <td data-label="说明">{entry.note || '—'}</td>
+                        <td data-label="变动" style={{ textAlign: 'right' }}>
+                          {entry.amountCents
+                            ? money(entry.amountCents, { signed: true })
+                            : `${entry.countDelta > 0 ? '+' : ''}${entry.countDelta} 次`}
+                        </td>
+                        <td data-label="余额 / 次数" style={{ textAlign: 'right' }}>
+                          {entry.amountCents ? money(entry.balanceAfterCents) : `${entry.countAfter} 次`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="empty" style={{ padding: 30 }}>
+                <h4>暂无储值流水</h4>
+              </div>
+            )}
+          </Card>
+        )}
+      </m.div>
       {orderOpen && (
         <NewOrderModal
           open={orderOpen}

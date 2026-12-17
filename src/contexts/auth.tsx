@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '@/lib/api';
@@ -52,6 +52,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [cache]);
 
   return <AuthContext.Provider value={{ user, loading, login, logout, refresh }}>{children}</AuthContext.Provider>;
+}
+
+export function useBrand() {
+  const { data } = useQuery<{ shortName: string }>({
+    queryKey: ['brand'],
+    queryFn: () => api.get('/auth/brand'),
+  });
+  return data?.shortName || 'LUMINA';
 }
 
 export function useAuth() {

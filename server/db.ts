@@ -325,11 +325,12 @@ CREATE TABLE IF NOT EXISTS cash_sessions (
 );
 `;
 
-export function initDb() {
-  db.exec(SCHEMA);
-  if (!get("SELECT key FROM schema_meta WHERE key='studio_v2'"))
-    transaction(() => {
-      db.exec(`
+// Append backward-compatible changes in order. All pending steps share a
+// transaction so a failed upgrade cannot leave a partly migrated database.
+const migrations: [number, string][] = [
+  [
+    2,
+    `
       ALTER TABLE users ADD COLUMN job TEXT NOT NULL DEFAULT '';
       ALTER TABLE users ADD COLUMN rate INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE bookings ADD COLUMN category TEXT NOT NULL DEFAULT '预约';
@@ -346,10 +347,29 @@ export function initDb() {
       CREATE INDEX idx_orders_booking ON orders(booking_id);
       CREATE INDEX idx_items_order ON order_items(order_id);
       INSERT INTO schema_meta VALUES ('studio_v2','1');
-      INSERT OR REPLACE INTO schema_meta VALUES ('version','2');
       DELETE FROM settings WHERE key='backup' AND json_extract(value,'$.target')='对象存储 · 每日加密快照';
-    `);
-    });
+  `,
+  ],
+  [
+    3,
+    `
+      CREATE INDEX IF NOT EXISTS idx_events_start ON events(start_at);
+      CREATE INDEX IF NOT EXISTS idx_jobs_status ON update_jobs(status,id);
+      CREATE INDEX IF NOT EXISTS idx_notices_time ON notices(user_id,created_at DESC);
+  `,
+  ],
+];
+
+export function initDb() {
+  transaction(() => {
+    db.exec(SCHEMA);
+    const revision = Number(get("SELECT value FROM schema_meta WHERE key='version'")?.value || 1);
+    for (const [step, sql] of migrations) {
+      if (step <= revision) continue;
+      if (step !== 2 || !get("SELECT 1 FROM schema_meta WHERE key='studio_v2'")) db.exec(sql);
+      run("INSERT OR REPLACE INTO schema_meta VALUES ('version',?)", String(step));
+    }
+  });
 }
 
 export function audit(userId: string | null, action: string, entity: string, entityId?: string, detail?: unknown) {

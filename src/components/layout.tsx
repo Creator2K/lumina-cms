@@ -4,6 +4,8 @@ import * as React from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Download,
+  CircleEllipsis,
+  PanelLeft,
   Aperture,
   BarChart3,
   Bell,
@@ -18,9 +20,10 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { format } from 'date-fns';
-import { useAuth } from '@/contexts/auth';
-import { Avatar, Dropdown, DropdownContent, DropdownItem, DropdownSeparator, DropdownTrigger } from '@/components/ui';
+import { m, useMotionValueEvent, useScroll } from 'motion/react';
+import { Selection, ThemeButton } from './Appearance';
+import { useAuth, useBrand } from '@/contexts/auth';
+import { Modal, Avatar, Dropdown, DropdownContent, DropdownItem, DropdownSeparator, DropdownTrigger } from '@/components/ui';
 import { cn } from '@/lib/format';
 
 const navSections = [
@@ -64,10 +67,36 @@ function roleLabel(role?: string) {
 
 export function AppLayout() {
   const { user, logout } = useAuth();
+  const brand = useBrand();
   const navigate = useNavigate();
   const location = useLocation();
   const [search, setSearch] = React.useState('');
-  const today = new Date();
+  const [menu, setMenu] = React.useState(false);
+  const [rail, setRail] = React.useState(false);
+  const searchBox = React.useRef<HTMLInputElement>(null);
+  const { scrollY } = useScroll();
+  const [scrolled, setScrolled] = React.useState(false);
+  useMotionValueEvent(scrollY, 'change', (y) => setScrolled(y > 24));
+  React.useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === 'k' &&
+        searchBox.current &&
+        !document.querySelector('[role="dialog"]')
+      ) {
+        e.preventDefault();
+        const input = document.querySelector<HTMLInputElement>('.customer-page .topbar-search input') || searchBox.current;
+        input.select();
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+  React.useEffect(() => {
+    setMenu(false);
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   const cache = useQueryClient();
   React.useEffect(() => {
@@ -100,16 +129,19 @@ export function AppLayout() {
     setSearch('');
   };
 
+  const current = visibleSections.flatMap((s) => s.items).find((i) => i.to === '/' + location.pathname.split('/')[1]);
+  const tabs = mobileItems.filter((i) => rights[i.to]).slice(0, 4);
+  const other = visibleSections.flatMap((s) => s.items).filter((i) => !tabs.some((t) => t.to === i.to));
   return (
-    <div className="app-shell">
+    <div className={cn('app-shell', rail && 'rail')}>
       <aside className="sidebar">
         <div className="sidebar-brand">
           <span className="brand-mark">
-            <Aperture size={21} strokeWidth={1.5} />
+            <Aperture size={25} strokeWidth={1.5} />
           </span>
           <div>
-            <div className="brand-name">LUMINA</div>
-            <div className="brand-sub">鹿鸣影像 · Studio OS</div>
+            <div className="brand-name">{brand}</div>
+            <div className="brand-sub">摄影工作室</div>
           </div>
         </div>
         <nav className="nav-scroll">
@@ -121,12 +153,18 @@ export function AppLayout() {
                 return (
                   <NavLink
                     key={item.to}
+                    title={item.label}
                     to={item.to}
                     end={item.end}
                     className={({ isActive }) => cn('nav-item', isActive && 'active')}
                   >
-                    <Icon size={17} strokeWidth={1.7} />
-                    <span>{item.label}</span>
+                    {({ isActive }) => (
+                      <>
+                        {isActive && <Selection id="sidebar-active" />}
+                        <Icon size={19} strokeWidth={1.8} />
+                        <span>{item.label}</span>
+                      </>
+                    )}
                   </NavLink>
                 );
               })}
@@ -134,13 +172,10 @@ export function AppLayout() {
           ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="sync-pill">
-            <span className="sync-dot" />
-            云端已同步 · {format(today, 'HH:mm')}
-          </div>
           <Dropdown>
             <DropdownTrigger asChild>
               <button
+                aria-label="个人账号"
                 className="sidebar-user"
                 style={{ width: '100%', border: 0, background: 'transparent', textAlign: 'left' }}
               >
@@ -153,8 +188,7 @@ export function AppLayout() {
               </button>
             </DropdownTrigger>
             <DropdownContent>
-              <DropdownItem onSelect={() => navigate('/settings')}>账号与设置</DropdownItem>
-              <DropdownSeparator />
+              {rights['/settings'] && <DropdownItem onSelect={() => navigate('/settings')}>账号与设置</DropdownItem>}
               <DropdownItem danger onSelect={() => void logout()}>
                 <LogOut size={14} /> 退出登录
               </DropdownItem>
@@ -164,34 +198,41 @@ export function AppLayout() {
       </aside>
 
       <main className="main-area">
-        <header className="topbar">
+        <header className={cn('topbar', scrolled && 'scrolled')}>
+          <button
+            className="icon-btn rail-toggle"
+            aria-label={rail ? '展开侧栏' : '收起侧栏'}
+            onClick={() => setRail(!rail)}
+          >
+            <PanelLeft size={19} />
+          </button>
+          <div className="route-label">{current?.label}</div>
           <div className="mobile-brand">
-            <span className="mark">
-              <Aperture size={16} strokeWidth={1.5} />
+            <span className="brand-mark">
+              <Aperture size={19} />
             </span>
-            LUMINA
+            {!a?.clients && brand}
           </div>
           {a?.clients && (
             <form className="topbar-search" onSubmit={onSearch}>
               <Search size={15} />
               <input
+                type="search"
+                ref={searchBox}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="搜索客户、手机号…"
                 aria-label="搜索客户"
               />
-              <kbd>⌘ K</kbd>
+              <kbd>{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
             </form>
           )}
           <div className="topbar-actions">
-            <div className="topbar-date">
-              <strong>{format(today, 'M 月 d 日')}</strong>
-              <span>{['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][today.getDay()]}</span>
-            </div>
+            <ThemeButton />
             <Dropdown>
               <DropdownTrigger asChild>
                 <button className="icon-btn" aria-label="通知">
-                  <Bell size={17} />
+                  <Bell size={19} />
                   {notices.data?.some((x) => !x.seen) && <span className="dot" />}
                 </button>
               </DropdownTrigger>
@@ -218,7 +259,7 @@ export function AppLayout() {
             </Dropdown>
             <Dropdown>
               <DropdownTrigger asChild>
-                <button className="icon-btn" style={{ width: 'auto', padding: '0 6px' }} aria-label="账号菜单">
+                <button className="icon-btn profile-trigger" aria-label="账号菜单">
                   <Avatar name={user?.name} color={user?.avatarColor} size="sm" />
                 </button>
               </DropdownTrigger>
@@ -230,14 +271,6 @@ export function AppLayout() {
                   </div>
                 </div>
                 <DropdownSeparator />
-                {visibleSections
-                  .flatMap((s) => s.items)
-                  .filter((i) => !mobileItems.some((m) => m.to === i.to))
-                  .map((i) => (
-                    <DropdownItem key={i.to} onSelect={() => navigate(i.to)}>
-                      {i.label}
-                    </DropdownItem>
-                  ))}
                 <DropdownItem danger onSelect={() => void logout()}>
                   <LogOut size={14} /> 退出登录
                 </DropdownItem>
@@ -246,27 +279,59 @@ export function AppLayout() {
           </div>
         </header>
 
-        {rights['/' + location.pathname.split('/')[1]] === false ? (
-          <div className="page">当前账号没有访问权限</div>
-        ) : (
-          <Outlet />
-        )}
+        <React.Suspense
+          fallback={
+            <div className="route-wait" role="status">
+              载入中…
+            </div>
+          }
+        >
+          <m.div
+            key={location.pathname}
+            className="route-content"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {rights['/' + location.pathname.split('/')[1]] === false ? (
+              <div className="page">当前账号没有访问权限</div>
+            ) : (
+              <Outlet />
+            )}
+          </m.div>
+        </React.Suspense>
       </main>
 
       <nav className="mobile-nav" aria-label="移动端导航">
-        {mobileItems
-          .filter((i) => rights[i.to])
-          .map((item) => {
-            const Icon = item.icon;
-            const active = item.end ? location.pathname === item.to : location.pathname.startsWith(item.to);
-            return (
-              <NavLink key={item.to} to={item.to} className={active ? 'active' : ''}>
-                <Icon size={18} strokeWidth={1.8} />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
+        {tabs.map((item) => {
+          const Icon = item.icon;
+          const active = item.end ? location.pathname === item.to : location.pathname.startsWith(item.to);
+          return (
+            <NavLink key={item.to} to={item.to} className={active ? 'active' : ''}>
+              {active && <Selection id="dock-active" />}
+              <Icon size={22} strokeWidth={1.8} />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+        {other.length > 0 && (
+          <button onClick={() => setMenu(true)} className={other.some((i) => location.pathname === i.to) ? 'active' : ''}>
+            {other.some((i) => location.pathname === i.to) && <Selection id="dock-active" />}
+            <CircleEllipsis size={22} />
+            <span>更多</span>
+          </button>
+        )}
       </nav>
+      <Modal open={menu} onOpenChange={setMenu} title="更多功能">
+        <nav className="more-grid">
+          {other.map(({ to, label, icon: Icon }) => (
+            <NavLink key={to} to={to} onClick={() => setMenu(false)}>
+              <Icon size={24} />
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+      </Modal>
     </div>
   );
 }

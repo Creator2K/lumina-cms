@@ -53,6 +53,7 @@ export function SettingsPage() {
     onSuccess: () => {
       toast.success('工作室信息已保存');
       queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['brand'] });
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -124,7 +125,7 @@ export function SettingsPage() {
         <div>
           {tab === 'studio' ? (
             <Card className="card-pad">
-              <CardHead title="工作室信息" subtitle="会显示在登录页、打印单据与分享页面。" />
+              <CardHead title="工作室信息" subtitle="品牌简称显示在登录页与侧栏。" />
               <div className="form-grid">
                 <Field label="工作室名称">
                   <Input value={studio.name || ''} onChange={(e) => setStudio({ ...studio, name: e.target.value })} />
@@ -153,7 +154,7 @@ export function SettingsPage() {
                 <Field label="默认定金比例（%）">
                   <Input
                     type="number"
-                    value={studio.depositRate || 30}
+                    value={studio.depositRate ?? 30}
                     onChange={(e) => setStudio({ ...studio, depositRate: Number(e.target.value) })}
                   />
                 </Field>
@@ -197,7 +198,7 @@ export function SettingsPage() {
                   <tbody>
                     {users.map((item) => (
                       <tr key={item.id}>
-                        <td>
+                        <td data-label="员工">
                           <div className="cell-person">
                             <Avatar name={item.name} color={item.avatarColor} size="sm" />
                             <div>
@@ -206,20 +207,20 @@ export function SettingsPage() {
                             </div>
                           </div>
                         </td>
-                        <td>@{item.username}</td>
-                        <td>
+                        <td data-label="账号">@{item.username}</td>
+                        <td data-label="角色">
                           <Badge tone={item.role === 'owner' ? 'gold' : item.role === 'receptionist' ? 'blue' : 'neutral'}>
                             {item.role === 'owner' ? '主理人' : item.role === 'receptionist' ? '前台' : '摄影师'}
                           </Badge>
                         </td>
-                        <td>
+                        <td data-label="工种 / 分成">
                           {item.job} · {item.rate}%
                         </td>
-                        <td>{item.phone || '—'}</td>
-                        <td>
+                        <td data-label="手机号">{item.phone || '—'}</td>
+                        <td data-label="状态">
                           <Badge tone={item.active ? 'green' : 'neutral'}>{item.active ? '在职' : '停用'}</Badge>
                         </td>
-                        <td>
+                        <td data-label="操作">
                           <div className="cell-actions">
                             <Button variant="ghost" size="sm" onClick={() => setEditingUser(item)}>
                               编辑
@@ -286,9 +287,9 @@ export function SettingsPage() {
                     <tbody>
                       {(backups?.files || []).map((file) => (
                         <tr key={file.name}>
-                          <td className="cell-main">{file.name}</td>
-                          <td>{(file.size / 1024).toFixed(1)} KB</td>
-                          <td>{formatDateTime(file.createdAt)}</td>
+                          <td data-label="文件名" className="cell-main">{file.name}</td>
+                          <td data-label="大小">{(file.size / 1024).toFixed(1)} KB</td>
+                          <td data-label="生成时间">{formatDateTime(file.createdAt)}</td>
                         </tr>
                       ))}
                     </tbody>

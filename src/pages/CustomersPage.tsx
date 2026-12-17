@@ -1,3 +1,5 @@
+import { useCompact } from '@/lib/device';
+import { Phone } from 'lucide-react';
 import { useAuth } from '@/contexts/auth';
 import { statement } from '@/lib/export';
 import { PAYMENT_METHOD } from '@/lib/format';
@@ -12,6 +14,7 @@ import { avatarColor, formatDate, money } from '@/lib/format';
 import type { Customer, MemberCard } from '@shared/types';
 
 export function CustomersPage() {
+  const compact = useCompact();
   const a = useAuth().user?.access;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -53,7 +56,7 @@ export function CustomersPage() {
   const totalSpent = customers.reduce((sum, customer) => sum + (customer.stats?.totalSpentCents || 0), 0);
 
   return (
-    <div className="page">
+    <div className="page customer-page">
       <div className="page-header">
         <div>
           <div className="eyebrow">Client Book</div>
@@ -147,6 +150,38 @@ export function CustomersPage() {
 
         {isLoading ? (
           <PageLoader />
+        ) : customers.length && compact ? (
+          <ul className="contacts">
+            {customers.map((c) => (
+              <li key={c.id}>
+                <button className="contact-main" onClick={() => navigate('/customers/' + c.id)}>
+                  <Avatar name={c.name} color={avatarColor(c.name)} size="sm" />
+                  <span>
+                    <strong>{c.name}</strong>{' '}
+                    {c.level === 'vip' && (
+                      <Badge tone="gold" dot={false}>
+                        VIP
+                      </Badge>
+                    )}
+                    <small>{c.phone || c.wechat || '暂无联系方式'}</small>
+                    <small>
+                      余额 {money(c.stats?.cardBalanceCents || 0)} · 消费 {money(c.stats?.totalSpentCents || 0)}
+                    </small>
+                  </span>
+                </button>
+                {c.phone && (
+                  <a href={'tel:' + c.phone} aria-label={'致电' + c.name}>
+                    <Phone size={17} />
+                  </a>
+                )}
+                {a?.cards && (
+                  <Button size="sm" onClick={() => setTarget(c)}>
+                    充值
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
         ) : customers.length ? (
           <div className="table-wrap">
             <table className="table">

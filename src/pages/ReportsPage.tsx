@@ -45,9 +45,9 @@ export function ReportsPage() {
         </div>
         <div className="page-actions">
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140, height: 38 }} />
+            <Input type="date" aria-label="开始日期" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140, height: 38 }} />
             <span style={{ color: 'var(--muted)', fontSize: 11 }}>至</span>
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140, height: 38 }} />
+            <Input type="date" aria-label="结束日期" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140, height: 38 }} />
           </div>
           {canExport && (
             <Button variant="secondary" icon={<Download size={14} />} onClick={exportCsv}>
@@ -250,13 +250,13 @@ export function ReportsPage() {
                 <tbody>
                   {data.commissions.map((c, i) => (
                     <tr key={i}>
-                      <td>{c.orderNo}</td>
-                      <td>{c.project}</td>
-                      <td>{c.name}</td>
-                      <td>{c.job}</td>
-                      <td>{c.rate}%</td>
-                      <td>{money(c.net)}</td>
-                      <td>{money(c.share)}</td>
+                      <td data-label="订单">{c.orderNo}</td>
+                      <td data-label="项目">{c.project}</td>
+                      <td data-label="姓名">{c.name}</td>
+                      <td data-label="工种">{c.job}</td>
+                      <td data-label="比例">{c.rate}%</td>
+                      <td data-label="净收款">{money(c.net)}</td>
+                      <td data-label="分成">{money(c.share)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -280,11 +280,11 @@ export function ReportsPage() {
                 <tbody>
                   {data.staffStats.map((staff) => (
                     <tr key={staff.id}>
-                      <td className="cell-main">{staff.name}</td>
-                      <td>{staff.bookings} 组</td>
-                      <td>{money(staff.revenueCents)}</td>
-                      <td>{money(staff.bookings ? staff.revenueCents / staff.bookings : 0)}</td>
-                      <td>
+                      <td data-label="摄影师" className="cell-main">{staff.name}</td>
+                      <td data-label="预约场次">{staff.bookings} 组</td>
+                      <td data-label="完成金额">{money(staff.revenueCents)}</td>
+                      <td data-label="场均金额">{money(staff.bookings ? staff.revenueCents / staff.bookings : 0)}</td>
+                      <td data-label="状态">
                         <Badge tone={staff.bookings ? 'green' : 'neutral'}>{staff.bookings ? '档期活跃' : '暂无档期'}</Badge>
                       </td>
                     </tr>
