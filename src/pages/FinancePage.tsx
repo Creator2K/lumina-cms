@@ -1,4 +1,5 @@
 import { m } from 'motion/react';
+import { CustomerSelect } from '@/components/CustomerSelect';
 import { Selection } from '@/components/Appearance';
 import { Pager } from '@/components/Pager';
 import { Owners } from '@/components/Projects';
@@ -27,11 +28,15 @@ import {
   Textarea,
 } from '@/components/ui';
 import { MoneyInput } from '@/components/MoneyInput';
-import { MethodBars, RevenueAreaChart } from '@/components/charts';
+import { MethodBars } from '@/components/MethodBars';
 import { ORDER_STATUS, PAYMENT_METHOD, formatDate, formatDateTime, money } from '@/lib/format';
-import type { Customer, LedgerEntry, Order, Payment, ReportData } from '@shared/types';
+import type { LedgerEntry, Order, Payment } from '@shared/types';
+
+const RevenueAreaChart = React.lazy(() => import('@/components/charts').then((m) => ({ default: m.RevenueAreaChart })));
 
 type Summary = {
+  avgOrderCents?: number;
+  revenueTrend?: { date: string; revenue: number }[];
   pendingAmount: number;
   partial: number;
   from: string;
@@ -71,16 +76,12 @@ export function FinancePage() {
       ),
   });
   const filteredOrders = result?.orders || [];
-  const { data: summary } = useQuery<Summary>({ queryKey: ['finance-summary'], queryFn: () => api.get('/finance/summary') });
+  const { data: summary } = useQuery<Summary>({ queryKey: ['finance-summary', !!access?.reports], queryFn: () => api.get('/finance/summary?trend=1') });
   const { data: daily } = useQuery<Daily>({ queryKey: ['finance-daily'], queryFn: () => api.get('/finance/daily') });
   const { data: ledger = [] } = useQuery<LedgerEntry[]>({
     queryKey: ['ledger'],
+    enabled: !phone || view === 2,
     queryFn: () => api.get('/finance/ledger?limit=30'),
-  });
-  const { data: report } = useQuery<ReportData>({
-    enabled: !!access?.reports,
-    queryKey: ['reports-finance'],
-    queryFn: () => api.get('/reports'),
   });
 
   const pendingAmount = summary?.pendingAmount || 0;
@@ -167,7 +168,7 @@ export function FinancePage() {
           <div className="stat-top">
             <div>
               <div className="stat-label">客单价</div>
-              <div className="stat-value">{money(report?.summary.avgOrderCents || 0)}</div>
+              <div className="stat-value">{money(summary?.avgOrderCents || 0)}</div>
             </div>
             <span className="stat-icon blue">
               <ReceiptText size={18} />
@@ -324,10 +325,12 @@ export function FinancePage() {
                   <CardHead title="近期净收款" subtitle="按日汇总" />
                   {!access?.reports ? (
                     <small>需要经营报表权限</small>
-                  ) : report ? (
-                    <RevenueAreaChart data={report.revenueTrend.slice(-14)} height={190} />
+                  ) : summary?.revenueTrend ? (
+                    <React.Suspense fallback={<div className="skeleton" style={{ height: 220 }} />}>
+                      <RevenueAreaChart data={summary.revenueTrend} height={220} />
+                    </React.Suspense>
                   ) : (
-                    <div className="skeleton" style={{ height: 190 }} />
+                    <div className="skeleton" style={{ height: 220 }} />
                   )}
                 </Card>
               </div>
@@ -446,10 +449,6 @@ function NewOrderModal({
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
 }) {
-  const { data: customers = [] } = useQuery<Customer[]>({
-    queryKey: ['customers-for-select'],
-    queryFn: () => api.get('/customers'),
-  });
   const [params] = useSearchParams();
   const [bookingId, link] = React.useState(params.get('bookingId') || '');
   const [owners, assign] = React.useState<string[]>([]);
@@ -459,7 +458,10 @@ function NewOrderModal({
     queryKey: ['resources'],
     queryFn: () => api.get('/catalog/resources'),
   });
-  const { data: bookings = [] } = useQuery<Booking[]>({ queryKey: ['order-bookings'], queryFn: () => api.get('/bookings') });
+  const { data: bookings = [] } = useQuery<Pick<Booking, 'id' | 'title' | 'customerId' | 'totalCents' | 'startAt'>[]>({
+    queryKey: ['order-bookings'],
+    queryFn: () => api.get('/bookings/order-options'),
+  });
   const [customerId, setCustomerId] = React.useState('');
   const [type, setType] = React.useState('package');
   const [note, setNote] = React.useState('');
@@ -534,23 +536,14 @@ function NewOrderModal({
       }
     >
       <div className="form-grid">
-        <Field label="客户" required>
-          <Select
-            value={customerId}
-            onChange={(e) => {
-              setCustomerId(e.target.value);
-              link('');
-              setCard('');
-            }}
-          >
-            <option value="">选择客户</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} · {c.phone}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <CustomerSelect
+          value={customerId}
+          change={(id) => {
+            setCustomerId(id);
+            link('');
+            setCard('');
+          }}
+        />
         <Field label="订单类型">
           <Select value={type} onChange={(e) => setType(e.target.value)}>
             <option value="package">套餐</option>
@@ -563,7 +556,7 @@ function NewOrderModal({
             <Select value={bookingId} onChange={(e) => link(e.target.value)}>
               <option value="">新建档期</option>
               {bookings
-                .filter((b) => (!customerId || b.customerId === customerId) && !['cancelled', 'no_show'].includes(b.status))
+                .filter((b) => !customerId || b.customerId === customerId)
                 .map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.title} · {formatDateTime(b.startAt)}

@@ -2,9 +2,9 @@ import { defaults, defaultWidgets, modules, rights } from '@shared/options';
 import type { Access } from '@shared/types';
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudUpload, Database, Download, HardDrive, Plus, ShieldCheck, Users } from 'lucide-react';
+import { CloudUpload, Database, Download, HardDrive, Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/auth';
 import { Avatar, Badge, Button, Card, CardHead, Field, Input, Modal, PageLoader, Select } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
@@ -23,7 +23,7 @@ type StudioSettings = {
   wechat?: string;
 };
 type BackupInfo = { enabled?: boolean; lastBackupAt?: string; target?: string };
-type BackupFile = { name: string; size: number; createdAt: string };
+type BackupFile = { name: string; size: number; createdAt: string; deletable: boolean };
 
 export function SettingsPage() {
   const { user, refresh } = useAuth();
@@ -37,10 +37,15 @@ export function SettingsPage() {
     queryFn: () => api.get('/settings'),
   });
   const { data: users = [] } = useQuery<User[]>({ queryKey: ['users'], queryFn: () => api.get('/users') });
-  const { data: backups } = useQuery<{ backup: BackupInfo; files: BackupFile[] }>({
+  const [removing, setRemoving] = React.useState<BackupFile | null>(null);
+  const {
+    data: backups,
+    isError: backupError,
+    refetch: retryBackups,
+  } = useQuery<{ backup: BackupInfo; files: BackupFile[] }>({
     queryKey: ['backups'],
     queryFn: () => api.get('/settings/backups'),
-    enabled: user?.role === 'owner',
+    enabled: user?.role === 'owner' && tab === 'backup',
   });
 
   const [studio, setStudio] = React.useState<StudioSettings>({});
@@ -57,11 +62,31 @@ export function SettingsPage() {
     },
     onError: (error: Error) => toast.error(error.message),
   });
+  const refreshBackups = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['backups'] }),
+      queryClient.invalidateQueries({ queryKey: ['settings'] }),
+    ]);
+  const deleteBackup = useMutation({
+    mutationFn: (file: BackupFile) => api.delete('/settings/backups/' + encodeURIComponent(file.name)),
+    onSuccess: () => {
+      setRemoving(null);
+      toast.success('备份已删除');
+      return refreshBackups();
+    },
+    onError: (error: Error) => {
+      toast.error(error.message);
+      if (error instanceof ApiError && error.status === 404) {
+        setRemoving(null);
+        void refreshBackups();
+      }
+    },
+  });
   const runBackup = useMutation({
     mutationFn: () => api.post('/settings/backup'),
     onSuccess: () => {
       toast.success('备份已生成');
-      queryClient.invalidateQueries();
+      return refreshBackups();
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -236,22 +261,24 @@ export function SettingsPage() {
           ) : null}
 
           {tab === 'backup' ? (
-            <div style={{ display: 'grid', gap: 16 }}>
+            <div className="backup-panel">
               <Card className="card-pad">
                 <CardHead
                   title="数据备份"
-                  subtitle="云端数据库快照，建议每日执行并异地保存。"
+                  subtitle="快照保存在服务器本地，建议定期异地保存。"
                   action={
-                    <Badge tone={backups?.files.length ? 'green' : 'amber'}>
-                      {backups?.files.length ? '已有本地快照' : '暂无本地快照'}
-                    </Badge>
+                    backups && (
+                      <Badge tone={backups.files.length ? 'green' : 'amber'}>
+                        {backups.files.length ? '已有本地快照' : '暂无本地快照'}
+                      </Badge>
+                    )
                   }
                 />
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 18 }}>
                   <div style={{ padding: 16, borderRadius: 14, background: 'var(--surface-2)' }}>
                     <div className="eyebrow">上次备份</div>
                     <div style={{ marginTop: 5, fontSize: 12, fontWeight: 600 }}>
-                      {backups?.files[0] ? formatDateTime(backups.files[0].createdAt) : '尚未备份'}
+                      {backups?.files[0] ? formatDateTime(backups.files[0].createdAt) : backups ? '尚未备份' : '—'}
                     </div>
                   </div>
                   <div style={{ padding: 16, borderRadius: 14, background: 'var(--surface-2)' }}>
@@ -264,7 +291,7 @@ export function SettingsPage() {
                     variant="primary"
                     icon={<HardDrive size={15} />}
                     onClick={() => runBackup.mutate()}
-                    disabled={runBackup.isPending}
+                    disabled={runBackup.isPending || deleteBackup.isPending}
                   >
                     {runBackup.isPending ? '备份中…' : '立即生成备份'}
                   </Button>
@@ -274,7 +301,10 @@ export function SettingsPage() {
                 </div>
               </Card>
               <Card className="card-pad">
-                <CardHead title="备份记录" subtitle={backups ? `${backups.files.length} 个本地快照` : '加载中'} />
+                <CardHead
+                  title="备份记录"
+                  subtitle={backups ? `${backups.files.length} 个本地快照` : backupError ? '加载失败' : '加载中'}
+                />
                 <div className="table-wrap">
                   <table className="table">
                     <thead>
@@ -282,20 +312,40 @@ export function SettingsPage() {
                         <th>文件名</th>
                         <th>大小</th>
                         <th>生成时间</th>
+                        <th>操作</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(backups?.files || []).map((file) => (
                         <tr key={file.name}>
-                          <td data-label="文件名" className="cell-main">{file.name}</td>
+                          <td data-label="文件名" className="cell-main">
+                            {file.name}
+                          </td>
                           <td data-label="大小">{(file.size / 1024).toFixed(1)} KB</td>
                           <td data-label="生成时间">{formatDateTime(file.createdAt)}</td>
+                          <td data-label="操作">
+                            {file.deletable ? (
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                icon={<Trash2 size={15} />}
+                                disabled={runBackup.isPending || deleteBackup.isPending}
+                                onClick={() => setRemoving(file)}
+                              >
+                                删除
+                              </Button>
+                            ) : (
+                              <span className="hint">只读</span>
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                {!backups?.files.length ? (
+                {backupError ? (
+                  <Button onClick={() => void retryBackups()}>重新加载备份</Button>
+                ) : backups && !backups.files.length ? (
                   <div className="empty" style={{ padding: 24 }}>
                     <h4>还没有快照</h4>
                     <p>点击“立即生成备份”创建第一份。</p>
@@ -308,6 +358,39 @@ export function SettingsPage() {
           {tab === 'permissions' && <Permissions users={users} />}
         </div>
       </div>
+
+      <Modal
+        open={!!removing}
+        onOpenChange={(open) => {
+          if (!open && !deleteBackup.isPending) setRemoving(null);
+        }}
+        title="删除这份备份？"
+        subtitle="删除后无法恢复此快照，当前业务数据不受影响。"
+        footer={
+          <>
+            <Button disabled={deleteBackup.isPending} onClick={() => setRemoving(null)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteBackup.isPending}
+              onClick={() => removing && deleteBackup.mutate(removing)}
+            >
+              {deleteBackup.isPending ? '删除中…' : '确认删除'}
+            </Button>
+          </>
+        }
+      >
+        {removing && (
+          <div className="detail-stack backup-info">
+            <strong>{removing.name}</strong>
+            <span>
+              {formatDateTime(removing.createdAt)} · {(removing.size / 1024).toFixed(1)} KB
+            </span>
+            {backups?.files.length === 1 && <strong>这是最后一份本地备份。</strong>}
+          </div>
+        )}
+      </Modal>
 
       <NewUserModal
         open={userOpen}

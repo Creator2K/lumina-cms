@@ -1,3 +1,4 @@
+import { CustomerSelect } from '@/components/CustomerSelect';
 import { Selection } from '@/components/Appearance';
 import { m } from 'motion/react';
 import { useCompact } from '@/lib/device';
@@ -11,7 +12,6 @@ import {
   parseISO,
   startOfWeek,
   addMonths,
-  startOfMonth,
   endOfMonth,
   endOfWeek,
   eachDayOfInterval,
@@ -21,7 +21,7 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { Button, Card, CardHead, Field, Input, Modal, PageLoader, Select, StatusBadge, Textarea } from '@/components/ui';
 import { BOOKING_STATUS, BOOKING_TYPE, formatDate, formatTime, money } from '@/lib/format';
-import type { Booking, Customer, Resource, Category, Package } from '@shared/types';
+import type { Booking, Resource, Category, Package } from '@shared/types';
 
 import { useAuth } from '@/contexts/auth';
 import { Owners, Progress, useProjects } from '@/components/Projects';
@@ -45,10 +45,16 @@ export function CalendarPage() {
   const [adding, setAdding] = React.useState(params.has('new'));
   const [manage, setManage] = React.useState(false);
   const [category, setCategory] = React.useState<Category>({ name: '', color: '#657a8c', internal: true });
-  const start = startOfWeek(startOfMonth(day), { weekStartsOn: 1 }),
-    end = endOfWeek(endOfMonth(day), { weekStartsOn: 1 });
-  const days = eachDayOfInterval({ start, end });
-  const range = '?from=' + dayKey(start) + '&to=' + dayKey(addDays(end, 1));
+  const month = format(day, 'yyyy-MM');
+  const days = React.useMemo(() => {
+    const first = parseISO(month + '-01');
+    const start = startOfWeek(first, { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(first), { weekStartsOn: 1 });
+    return eachDayOfInterval({ start, end }).map((date) => ({ date, key: dayKey(date) }));
+  }, [month]);
+  const selected = dayKey(day);
+  const today = dayKey(new Date());
+  const range = '?from=' + days[0].key + '&to=' + dayKey(addDays(days.at(-1)!.date, 1));
   const { data: options = { categories: [], types: [] } } = useQuery<Options>({
     queryKey: ['schedule-options'],
     queryFn: () => api.get('/bookings/options'),
@@ -60,18 +66,29 @@ export function CalendarPage() {
   const { data: projects = [] } = useProjects();
   const query = useQuery<Booking[]>({
     queryKey: ['bookings', range],
-    queryFn: async () =>
-      (await Promise.all([api.get<Booking[]>('/bookings' + range), api.get<Booking[]>('/bookings/events' + range)]))
+    queryFn: async ({ signal }) =>
+      (await Promise.all([api.get<Booking[]>('/bookings' + range, signal), api.get<Booking[]>('/bookings/events' + range, signal)]))
         .flat()
         .sort((x, y) => x.startAt.localeCompare(y.startAt)),
   });
-  const list = (query.data || []).filter((b) => !staff || b.resources?.some((r) => r.id === staff));
-  const forDay = (d: Date) => {
-    const start = dayKey(d) + ' 00:00:00',
-      end = dayKey(addDays(d, 1));
-    return list.filter((b) => b.startAt < end && b.endAt > start);
-  };
+  const { grouped, list } = React.useMemo(() => {
+    const list = (query.data || []).filter((b) => !staff || b.resources?.some((r) => r.id === staff));
+    const grouped = new Map<string, Booking[]>(days.map(({ key }) => [key, []]));
+    // The API returns overlapping intervals. Exclude the end day when an event ends at midnight.
+    for (const booking of list) {
+      const start = booking.startAt.slice(0, 10);
+      const end = booking.endAt.slice(0, 10);
+      if (start === end) grouped.get(start)?.push(booking);
+      else {
+        for (const [key, entries] of grouped) {
+          if (key >= start && booking.endAt > key + ' 00:00:00') entries.push(booking);
+        }
+      }
+    }
+    return { grouped, list };
+  }, [query.data, staff, days]);
   const active = list.find((b) => b.id === focus);
+  const selectedBookings = grouped.get(selected) || [];
   const project = projects.find((p) => p.bookingId === focus);
   const refresh = () => {
     void cache.invalidateQueries();
@@ -171,7 +188,7 @@ export function CalendarPage() {
             <Button onClick={() => query.refetch()}>档期加载失败，重试</Button>
           ) : (
             <m.div
-              key={dayKey(start)}
+              key={month}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               className="month-grid"
@@ -192,26 +209,26 @@ export function CalendarPage() {
               {Array.from('一二三四五六日').map((s) => (
                 <header key={s}>周{s}</header>
               ))}
-              {days.map((d) => (
+              {days.map(({ date: d, key }) => (
                 <div
                   className={
-                    (d.getMonth() !== day.getMonth() ? 'outside ' : '') + (dayKey(d) === dayKey(day) ? 'selected' : '')
+                    (d.getMonth() !== day.getMonth() ? 'outside ' : '') + (key === selected ? 'selected' : '')
                   }
-                  key={dayKey(d)}
+                  key={key}
                 >
                   <button
                     className="date"
-                    aria-current={dayKey(d) === dayKey(new Date()) ? 'date' : undefined}
-                    aria-pressed={dayKey(d) === dayKey(day)}
-                    aria-label={dayKey(d)}
+                    aria-current={key === today ? 'date' : undefined}
+                    aria-pressed={key === selected}
+                    aria-label={key}
                     onClick={() => setDay(d)}
                   >
-                    {dayKey(d) === dayKey(day) && <Selection id="month-date" />}
+                    {key === selected && <Selection id="month-date" />}
                     {d.getDate()}
-                    {dayKey(d) === dayKey(new Date()) && <small> 今</small>}
+                    {key === today && <small> 今</small>}
                     {compact && (
                       <span className="date-dots">
-                        {forDay(d)
+                        {grouped.get(key)!
                           .slice(0, 4)
                           .map((b) => (
                             <i key={b.id} style={{ background: color(b) }} />
@@ -220,7 +237,7 @@ export function CalendarPage() {
                     )}
                   </button>
                   {!compact &&
-                    forDay(d).map((b) => (
+                    grouped.get(key)!.map((b) => (
                       <button
                         className="slot"
                         key={b.id}
@@ -247,8 +264,8 @@ export function CalendarPage() {
               ) : null
             }
           />
-          {!query.isLoading && !query.isError && !forDay(day).length && <small>当天暂无安排</small>}
-          {forDay(day).map((b) => (
+          {!query.isLoading && !query.isError && !selectedBookings.length && <small>当天暂无安排</small>}
+          {selectedBookings.map((b) => (
             <button className="day-row" key={b.id} onClick={() => open(b)}>
               <b style={{ color: color(b) }}>
                 {formatTime(b.startAt)} – {formatTime(b.endAt)}　{b.category}
@@ -426,11 +443,6 @@ function NewBooking({
   const [extra, setExtra] = React.useState(''),
     [kind, setKind] = React.useState('photographer');
   const internal = options.categories.find((c) => c.name === form.category)?.internal;
-  const { data: customers = [] } = useQuery<Customer[]>({
-    queryKey: ['customers-for-select'],
-    queryFn: () => api.get('/customers'),
-    enabled: !!a?.clients,
-  });
   const { data: packages = [] } = useQuery<Package[]>({
     queryKey: ['packages'],
     queryFn: () => api.get('/catalog/packages'),
@@ -501,20 +513,12 @@ function NewBooking({
         </Field>
         {!internal && (
           <>
-            <Field label="客户">
-              <Select
-                value={form.guest ? 'guest' : form.customerId}
-                onChange={(e) => set({ ...form, guest: e.target.value === 'guest', customerId: e.target.value })}
-              >
-                <option value="">选择客户</option>
-                <option value="guest">＋ 临时客户</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} · {c.phone}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            <CustomerSelect
+              guest
+              enabled={!!a?.clients}
+              value={form.guest ? 'guest' : form.customerId}
+              change={(id) => set({ ...form, guest: id === 'guest', customerId: id })}
+            />
             <Field label="拍摄类型">
               <Input list="shoot-types" {...field('type')} />
               <datalist id="shoot-types">

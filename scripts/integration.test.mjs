@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { nextVersion } from './release-version.mjs';
 test('release version follows stable tags and a higher package baseline', () => {
@@ -35,6 +36,22 @@ test('upgrade a v2 database atomically and allow repeated starts', () => {
   assert.equal(get("SELECT value FROM schema_meta WHERE key='version'").value, '3');
   assert.equal(get('SELECT COUNT(*) AS n FROM users').n, count);
 });
+await test('压缩的首屏资源与最终构建文件一致，入口不长期缓存', async () => {
+  const html = await app.request('/');
+  assert.equal(html.headers.get('cache-control'), 'no-cache');
+  const entry = (await html.text()).match(/src="(\/assets\/index-[^"]+\.js)"/)[1];
+  const plain = await (await app.request(entry)).arrayBuffer();
+  for (const [encoding, decode] of [
+    ['br', brotliDecompressSync],
+    ['gzip', gunzipSync],
+  ]) {
+    const asset = await app.request(entry, { headers: { 'accept-encoding': encoding } });
+    assert.equal(asset.headers.get('content-encoding'), encoding);
+    assert.match(asset.headers.get('cache-control'), /immutable/);
+    assert.deepEqual(decode(Buffer.from(await asset.arrayBuffer())), Buffer.from(plain));
+  }
+  assert.equal((await app.request('/assets/missing.js')).status, 404);
+});
 let cookie = '';
 async function call(path, body, status = 200, method = body ? 'POST' : 'GET') {
   const res = await app.request('/api' + path, {
@@ -54,7 +71,12 @@ const owner = (await call('/auth/login', { username: 'owner', password: 'studio1
 const ownerCookie = cookie;
 const photo = (await call('/users')).find((u) => u.role === 'photographer');
 const resource = (await call('/catalog/resources')).find((x) => x.userId === photo.id);
-const slot = { title: '外景', startAt: '2030-03-04 10:00:00', endAt: '2030-03-04 12:00:00', resourceIds: [resource.id] };
+const slot = {
+  title: '外景',
+  startAt: '2030-03-04 10:00:00',
+  endAt: '2030-03-04 12:00:00',
+  resourceIds: [resource.id],
+};
 await test('临客与请假冲突，未建档不会留下客户', async () => {
   await call('/bookings/categories', { name: '培训', color: '#ccaabb', internal: true });
   const event = await call('/bookings', { ...slot, category: '培训' }, 201);
@@ -119,6 +141,10 @@ await test('开单、会员扣款、原卡退款、分成快照和阶段交接',
   const complete = '/work/projects/' + order.id + '/complete';
   await call('/auth/login', { username: 'photo', password: 'studio123' });
   await call('/updates', undefined, 403);
+  await call('/bookings/order-options', undefined, 403);
+  const personal = await call('/dashboard');
+  assert.equal(personal.month.revenueCents, 0);
+  assert.deepEqual(personal.revenueTrend, []);
   await call('/finance/orders', undefined, 403);
   assert.ok((await call('/work/notices')).length);
   await call(complete, { stage: 0 });
@@ -144,6 +170,73 @@ await test('财务、分页、导出与原子回滚', async () => {
   assert.equal(last.page, Math.ceil(last.total / 10));
   assert.equal((await call('/reports?from=2026-01-01&to=2026-03-31')).revenueTrend.length, 90);
 });
+await test('客户分页、筛选汇总和精简选择列表保持一致', async () => {
+  const all = await call('/customers');
+  assert.ok(all.length > 10);
+  const page = await call('/customers?page=1&size=10');
+  assert.equal(page.total, all.length);
+  assert.deepEqual(page.customers, all.slice(0, 10));
+  assert.equal(page.vipCount, all.filter((c) => c.level === 'vip').length);
+  assert.equal(
+    page.totalSpent,
+    all.reduce((sum, c) => sum + c.stats.totalSpentCents, 0),
+  );
+  const last = await call('/customers?page=999&size=10');
+  assert.deepEqual(last.customers, all.slice((last.page - 1) * 10));
+  const match = await call('/customers?page=1&level=normal&search=000');
+  assert.deepEqual(match.customers, await call('/customers?level=normal&search=000'));
+  const options = await call('/customers/options');
+  assert.deepEqual(
+    options,
+    all.map(({ id, name, phone }) => ({ id, name, phone })),
+  );
+  assert.ok((await call('/customers/sources')).includes('社群'));
+  const gz = await app.request('/api/customers?page=1', { headers: { cookie, 'accept-encoding': 'gzip' } });
+  assert.equal(gz.headers.get('content-encoding'), 'gzip');
+  assert.match(gz.headers.get('cache-control'), /no-store/);
+  assert.equal(JSON.parse(gunzipSync(Buffer.from(await gz.arrayBuffer()))).total, all.length);
+});
+await test('批量读取的资源、订单明细、分日收款与原始记录一致', async () => {
+  const bookings = await call('/bookings');
+  for (const b of bookings) {
+    const ids = db
+      .prepare('SELECT resource_id FROM booking_resources WHERE booking_id=?')
+      .all(b.id)
+      .map((r) => r.resource_id);
+    assert.deepEqual(b.resources.map((r) => r.id).sort(), ids.sort());
+  }
+  const choices = await call('/bookings/order-options');
+  assert.deepEqual(
+    choices.map((b) => b.id).sort(),
+    bookings
+      .filter((b) => !['cancelled', 'no_show'].includes(b.status))
+      .map((b) => b.id)
+      .sort(),
+  );
+  for (const order of (await call('/finance/orders?page=1&size=100')).orders) {
+    assert.equal(order.items.length, get('SELECT count(*) AS n FROM order_items WHERE order_id=?', order.id).n);
+    assert.equal(order.payments.length, get('SELECT count(*) AS n FROM payments WHERE order_id=?', order.id).n);
+    assert.ok(order.payments.every((p) => p.orderId === order.id));
+  }
+  const summary = await call('/finance/summary?trend=1');
+  const report = await call('/reports');
+  assert.equal(summary.avgOrderCents, report.summary.avgOrderCents);
+  assert.deepEqual(
+    summary.revenueTrend,
+    report.revenueTrend.slice(-14).map(({ date, revenue }) => ({ date, revenue })),
+  );
+  const home = await call('/dashboard');
+  assert.equal(home.revenueTrend.length, 7);
+  for (const day of home.revenueTrend) {
+    assert.equal(
+      day.revenue,
+      get(
+        "SELECT COALESCE(SUM(amount_cents),0) AS n FROM payments WHERE status='completed' AND method!='wallet' AND date(paid_at)=?",
+        day.date,
+      ).n,
+    );
+  }
+});
 await test('权限更改对既有会话生效', async () => {
   await call('/auth/login', { username: 'front', password: 'studio123' });
   const front = cookie;
@@ -158,6 +251,30 @@ await test('权限更改对既有会话生效', async () => {
   await call('/finance/summary', null, 403);
   assert.deepEqual((await call('/auth/me')).user.widgets, ['today']);
   cookie = ownerCookie;
+});
+await test('仅主理人能删除指定备份，越界路径、重复请求和非备份文件安全拒绝', async () => {
+  const path = '/settings/backups/';
+  const first = (await call('/settings/backup', {})).file;
+  const second = (await call('/settings/backup', {})).file;
+  await call('/auth/login', { username: 'photo', password: 'studio123' });
+  await call(path + first.name, null, 403, 'DELETE');
+  cookie = ownerCookie;
+  for (const name of ['lumina.db', '..%2Flumina.db', '..%5Clumina.db', 'unknown.db']) {
+    await call(path + name, null, 400, 'DELETE');
+  }
+  await call(path + second.name, null, 200, 'DELETE');
+  await call(path + second.name, null, 404, 'DELETE');
+  const remaining = await call('/settings/backups');
+  assert.deepEqual(
+    remaining.files.map((f) => f.name),
+    [first.name],
+  );
+  assert.equal(remaining.backup.lastBackupAt, remaining.files[0].createdAt);
+  await call(path + first.name, null, 200, 'DELETE');
+  const empty = await call('/settings/backups');
+  assert.deepEqual(empty.files, []);
+  assert.equal(empty.backup.lastBackupAt, undefined);
+  assert.equal(get('PRAGMA integrity_check').integrity_check, 'ok');
 });
 await test('正式版过滤、历史分页、离线缓存、更新快照与重复提交', async (t) => {
   const fake = Array.from({ length: 112 }, (_, i) => ({
@@ -182,9 +299,12 @@ await test('正式版过滤、历史分页、离线缓存、更新快照与重�
   await call('/users/' + owner.id, { password: 'local-test-pass' }, 200, 'PATCH');
   await call('/auth/login', { username: 'owner', password: 'local-test-pass' });
   await call('/updates/install', { version: d.latest }, 202);
-  assert.ok(readdirSync(join(dir, 'backups')).length);
+  const [snapshot] = readdirSync(join(dir, 'backups'));
+  assert.match(snapshot, /^before-install-/);
+  await call('/settings/backups/' + snapshot, null, 409, 'DELETE');
   await call('/updates/install', { version: d.latest }, 409);
   run("UPDATE update_jobs SET status='success'");
+  await call('/settings/backups/' + snapshot, null, 200, 'DELETE');
   await call('/updates/rollback', { version: '0.1.0' }, 202);
   globalThis.fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   await call('/updates/check', {}, 502);

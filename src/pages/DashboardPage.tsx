@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import NumberFlow from '@number-flow/react';
-import { m, AnimatePresence, useReducedMotion } from 'motion/react';
+import { m, AnimatePresence, useInView, useReducedMotion } from 'motion/react';
 import { Selection } from '@/components/Appearance';
 import { Progress, useProjects } from '@/components/Projects';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -23,10 +23,11 @@ import { format, startOfWeek, differenceInCalendarDays, addDays } from 'date-fns
 import { api } from '@/lib/api';
 import { useAuth } from '@/contexts/auth';
 import { Avatar, Badge, Button, Card, CardHead, PageLoader, StatusBadge } from '@/components/ui';
-import { RevenueAreaChart } from '@/components/charts';
 import { avatarColor, BOOKING_STATUS, formatTime, friendlyDate, money } from '@/lib/format';
 import type { DashboardData, Task, Booking } from '@shared/types';
 import { toast } from 'sonner';
+
+const RevenueAreaChart = lazy(() => import('@/components/charts').then((m) => ({ default: m.RevenueAreaChart })));
 
 function greeting() {
   const hour = new Date().getHours();
@@ -141,7 +142,7 @@ export function DashboardPage() {
               whileTap={{ scale: 0.96 }}
               initial={{ y: 9, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: i * 0.045, duration: 0.32 }}
+              transition={{ delay: i * 0.018, duration: 0.2 }}
             >
               <span className="metric-symbol">
                 <Icon size={18} />
@@ -290,6 +291,8 @@ function Figure({ value, currency = false }: { value: number; currency?: boolean
 
 function Trend({ data }: { data: DashboardData['revenueTrend'] }) {
   const [bars, setBars] = useState(false);
+  const graph = useRef<HTMLDivElement>(null);
+  const visible = useInView(graph, { once: true, margin: '120px' });
   const total = data.reduce((sum, day) => sum + day.revenue, 0);
   return (
     <Card className="card-pad trend">
@@ -315,7 +318,13 @@ function Trend({ data }: { data: DashboardData['revenueTrend'] }) {
       <strong>
         <Figure value={total / 100} currency />
       </strong>
-      <RevenueAreaChart data={data} bars={bars} height={155} />
+      <div ref={graph} className="trend-plot">
+        {visible && (
+          <Suspense fallback={<div className="skeleton" style={{ height: 220 }} />}>
+            <RevenueAreaChart data={data} bars={bars} height={220} />
+          </Suspense>
+        )}
+      </div>
     </Card>
   );
 }

@@ -14,14 +14,28 @@ export function visibleBooking(booking: Booking, user: User): Booking {
   return result;
 }
 
-export function bookingResources(bookingId: string): Resource[] {
-  return all<any>(
-    `SELECT r.* FROM resources r
-     JOIN booking_resources br ON br.resource_id = r.id
-     WHERE br.booking_id = ?
-     ORDER BY r.sort_order`,
-    bookingId,
-  ).map(mapResource);
+// One bound JSON array keeps large calendars below SQLite's variable limit.
+export function scheduleResources(rows: { id: string }[], kind: 'booking' | 'event') {
+  const groups = new Map<string, Resource[]>();
+  if (!rows.length) return groups;
+  const resources = all(
+    `SELECT link.${kind}_id AS parent_id, r.* FROM ${kind}_resources link
+     JOIN resources r ON r.id = link.resource_id
+     WHERE link.${kind}_id IN (SELECT value FROM json_each(?))
+     ORDER BY link.${kind}_id, r.sort_order, r.id`,
+    JSON.stringify(rows.map((row) => row.id)),
+  );
+  for (const row of resources) {
+    const group = groups.get(row.parent_id) ?? [];
+    group.push(mapResource(row));
+    groups.set(row.parent_id, group);
+  }
+  return groups;
+}
+
+function mapBookings(rows: any[]) {
+  const resources = scheduleResources(rows, 'booking');
+  return rows.map((row) => mapBooking(row, resources.get(row.id)));
 }
 
 export function getBooking(bookingId: string): Booking | null {
@@ -33,7 +47,7 @@ export function getBooking(bookingId: string): Booking | null {
      WHERE b.id = ?`,
     bookingId,
   );
-  return row ? mapBooking(row, bookingResources(bookingId)) : null;
+  return row ? mapBookings([row])[0] : null;
 }
 
 export function listBookings(
@@ -70,7 +84,7 @@ export function listBookings(
     WHERE ${where.join(' AND ')}
     ORDER BY b.start_at ASC
     ${options.limit ? `LIMIT ${Number(options.limit)}` : ''}`;
-  return all<any>(sql, ...params).map((row) => mapBooking(row, bookingResources(row.id)));
+  return mapBookings(all(sql, ...params));
 }
 
 export function findBookingConflicts(
@@ -96,7 +110,7 @@ export function findBookingConflicts(
     startAt,
     ...(excludeBookingId ? [excludeBookingId] : []),
   );
-  return rows.map((row) => mapBooking(row, bookingResources(row.id)));
+  return mapBookings(rows);
 }
 
 export function customerWithStats(customerId: string) {

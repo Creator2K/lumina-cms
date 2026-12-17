@@ -471,6 +471,18 @@ option {
   border-radius: 17px;
 }
 @media (max-width: 760px) {
+  /* Avoid re-blurring the whole photograph behind every scrolling card. */
+  .page .card:where(:not(.card .card, .kanban-col)) {
+    background: linear-gradient(155deg, #ffffff08, transparent 70%), color-mix(in srgb, var(--surface) 58%, var(--glass));
+    backdrop-filter: none;
+  }
+  .topbar.scrolled {
+    backdrop-filter: blur(12px);
+  }
+  .topbar .icon-btn,
+  .topbar .topbar-search {
+    backdrop-filter: none;
+  }
   .page .kanban-col {
     background: none;
     backdrop-filter: none;
@@ -535,11 +547,24 @@ option {
   width: 115px;
   touch-action: none;
 }
-.dialog[data-vaul-drawer] .dialog-header {
-  padding-top: 22px;
-}
 .dialog[data-vaul-drawer] {
   outline: none;
+  touch-action: pan-y pinch-zoom;
+  backdrop-filter: none;
+  background: var(--surface);
+}
+/* Vaul extends the drawer by 200% for overshoot. Keep it outside the scroll area. */
+.dialog[data-vaul-drawer]::after {
+  display: none;
+}
+.overlay[data-vaul-overlay] {
+  backdrop-filter: none;
+  background: rgb(8 15 32 / 48%);
+}
+.dialog[data-vaul-drawer][data-state],
+.overlay[data-vaul-overlay][data-state] {
+  animation-duration: 285ms;
+  transition-duration: 285ms;
 }
 .dialog[data-state='closed']:not([data-vaul-drawer]) {
   animation: fade-in 0.13s reverse;
@@ -969,7 +994,8 @@ option {
 .chart-options .tab[aria-pressed='true'] {
   color: var(--ink);
 }
-.trend .chart-wrap {
+.trend-plot {
+  min-height: 220px;
   margin-top: 10px;
 }
 @media (min-width: 761px) {
@@ -1204,7 +1230,7 @@ option {
   }
   .mobile-nav {
     background: color-mix(in srgb, var(--glass) 60%, var(--surface));
-    backdrop-filter: blur(30px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(140%);
   }
   html {
     scroll-padding-bottom: 100px;

@@ -2,7 +2,7 @@ import { check, syncStaff } from '../work.js';
 import { rights, modules, jobName } from '../../shared/options.js';
 import { audit, transaction } from '../db.js';
 import { Hono } from 'hono';
-import { mkdirSync, readdirSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { all, db, DATA_DIR, get, getSetting, id, now, run, setSetting } from '../db.js';
 import { hashPassword, requireRoles, type AppEnv } from '../auth.js';
@@ -152,28 +152,63 @@ settingsRoute.patch('/settings/studio', requireRoles('owner'), async (c) => {
   return c.json({ ok: true, studio: body });
 });
 
-settingsRoute.get('/settings/backups', requireRoles('owner'), (c) => {
-  const dir = path.join(DATA_DIR, 'backups');
-  mkdirSync(dir, { recursive: true });
-  const files = readdirSync(dir)
+const backupDir = path.join(DATA_DIR, 'backups');
+// Only snapshots created by the app, backup script or version switch can be removed.
+const managedBackup = /^(?:lumina-(?:\d{13}|\d{8}-\d{6})|before-(?:install|rollback)-[a-f0-9-]{36})\.db$/;
+
+function listBackups() {
+  mkdirSync(backupDir, { recursive: true });
+  return readdirSync(backupDir)
     .filter((name) => name.endsWith('.db'))
-    .map((name) => {
-      const full = path.join(dir, name);
-      const stat = statSync(full);
-      return { name, size: stat.size, createdAt: stat.mtime.toISOString() };
+    .flatMap((name) => {
+      const stat = lstatSync(path.join(backupDir, name), { throwIfNoEntry: false });
+      if (!stat?.isFile()) return [];
+      return [{ name, size: stat.size, createdAt: stat.mtime.toISOString(), deletable: managedBackup.test(name) }];
     })
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  return c.json({ backup: getSetting('backup', {}), files });
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+settingsRoute.get('/settings/backups', requireRoles('owner'), (c) =>
+  c.json({ backup: getSetting('backup', {}), files: listBackups() }),
+);
+
+settingsRoute.delete('/settings/backups/:name', requireRoles('owner'), (c) => {
+  const name = c.req.param('name');
+  check(managedBackup.test(name), '无效的备份文件名');
+  if (name.startsWith('before-')) {
+    check(
+      !get("SELECT 1 FROM update_jobs WHERE status IN ('queued','running')"),
+      '版本切换中，暂时无法删除更新快照',
+      409,
+    );
+  }
+  const files = listBackups();
+  const file = files.find((item) => item.name === name);
+  if (!file) return c.json({ error: '备份已不存在，请刷新列表' }, 404);
+  try {
+    unlinkSync(path.join(backupDir, name));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return c.json({ error: '备份已不存在，请刷新列表' }, 404);
+    throw error;
+  }
+  const latest = files.find((item) => item !== file);
+  setSetting('backup', { ...getSetting('backup', {}), enabled: !!latest, lastBackupAt: latest?.createdAt });
+  audit(c.get('user').id, 'delete', 'backup', name, { size: file.size });
+  return c.json({ ok: true });
 });
 
 settingsRoute.post('/settings/backup', requireRoles('owner'), (c) => {
-  const dir = path.join(DATA_DIR, 'backups');
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(backupDir, { recursive: true });
   const name = 'lumina-' + Date.now() + '.db';
-  const target = path.join(dir, name);
+  const target = path.join(backupDir, name);
   db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
   const stat = statSync(target);
-  const backup = { ...getSetting<any>('backup', {}), enabled: true, lastBackupAt: now(), target: '本地快照 · data/backups' };
+  const backup = {
+    ...getSetting<any>('backup', {}),
+    enabled: true,
+    lastBackupAt: now(),
+    target: '本地快照 · data/backups',
+  };
   setSetting('backup', backup);
   return c.json({ ok: true, file: { name, size: stat.size, createdAt: stat.mtime.toISOString() }, backup });
 });

@@ -1,5 +1,6 @@
 import { HTTPException } from 'hono/http-exception';
 import { Hono } from 'hono';
+import { compress } from 'hono/compress';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { pathToFileURL } from 'node:url';
@@ -38,6 +39,7 @@ export const app = new Hono();
 
 app.use('*', async (c, next) => {
   await next();
+  if (c.req.path.startsWith('/api/')) c.header('Cache-Control', 'private, no-store');
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'SAMEORIGIN');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -49,6 +51,11 @@ app.route('/api/auth', authRoute);
 
 const api = new Hono<AppEnv>();
 api.use('*', requireAuth);
+// Limit streaming compression to business lists and reports. Small polling responses stay lightweight.
+const compressJson = compress({ contentTypeFilter: /^application\/json/ });
+for (const route of ['/dashboard', '/customers', '/bookings', '/finance', '/reports', '/tasks', '/catalog']) {
+  api.get(route + '/*', compressJson);
+}
 api.route('/updates', updateRoute);
 api.route('/work', workRoute);
 api.route('/customers', customersRoute);
@@ -63,7 +70,18 @@ app.route('/api', api);
 
 const dist = path.resolve(process.cwd(), 'dist/web');
 if (existsSync(dist)) {
-  app.use('/*', serveStatic({ root: './dist/web' }));
+  app.use('/*', async (c, next) => {
+    await next();
+    if (!c.res.ok) return;
+    if (c.req.path.startsWith('/assets/')) {
+      c.header('Cache-Control', 'public, max-age=31536000, immutable');
+      c.header('Vary', 'Accept-Encoding');
+    } else if (c.req.path === '/sw.js' || c.res.headers.get('Content-Type')?.startsWith('text/html')) {
+      c.header('Cache-Control', 'no-cache');
+    }
+  });
+  app.use('/*', serveStatic({ root: './dist/web', precompressed: true }));
+  app.get('/assets/*', (c) => c.notFound());
   app.get('*', serveStatic({ path: './dist/web/index.html' }));
 }
 

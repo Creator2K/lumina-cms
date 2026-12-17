@@ -21,6 +21,13 @@ customersRoute.get('/statement', allow('export'), (c) => {
     ),
   );
 });
+// Pickers do not need balances, booking counts, tags or notes.
+customersRoute.get('/options', (c) =>
+  c.json(all('SELECT id, name, phone FROM customers ORDER BY updated_at DESC, rowid DESC')),
+);
+customersRoute.get('/sources', (c) =>
+  c.json(all("SELECT DISTINCT source FROM customers WHERE source IS NOT NULL AND source != '' ORDER BY source").map((r) => r.source)),
+);
 customersRoute.get('/', (c) => {
   const q = (c.req.query('search') || '').trim();
   const level = c.req.query('level') || '';
@@ -35,17 +42,36 @@ customersRoute.get('/', (c) => {
     where.push('c.level = ?');
     params.push(level);
   }
+  const filter = where.join(' AND ');
+  const paged = c.req.query('page') !== undefined;
+  const requested = Number(c.req.query('size'));
+  const size = [10, 20, 50, 100].includes(requested) ? requested : 20;
+  const totals = paged ? get(
+    `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE c.level = 'vip') AS vipCount
+     FROM customers c WHERE ${filter}`,
+    ...params,
+  ) : null;
+  const page = Math.min(Math.max(1, Math.floor(Number(c.req.query('page')) || 1)), Math.ceil((totals?.total || 0) / size) || 1);
   const rows = all<any>(
     `SELECT c.*,
        COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.customer_id = c.id AND p.status = 'completed' AND p.kind != 'recharge'), 0) AS total_spent_cents,
        (SELECT COUNT(*) FROM bookings b WHERE b.customer_id = c.id AND b.status IN ('completed', 'confirmed', 'deposit_paid')) AS visit_count,
        COALESCE((SELECT SUM(mc.balance_cents) FROM member_cards mc WHERE mc.customer_id = c.id), 0) AS card_balance_cents
      FROM customers c
-     WHERE ${where.join(' AND ')}
-     ORDER BY c.updated_at DESC`,
+     WHERE ${filter}
+     ORDER BY c.updated_at DESC, c.rowid DESC ${paged ? 'LIMIT ? OFFSET ?' : ''}`,
     ...params,
+    ...(paged ? [size, (page - 1) * size] : []),
   );
-  return c.json(rows.map(mapCustomer));
+  const customers = rows.map(mapCustomer);
+  if (!paged) return c.json(customers);
+  const totalSpent = get(
+    `SELECT COALESCE(SUM(p.amount_cents), 0) AS n FROM payments p
+     JOIN customers c ON c.id = p.customer_id
+     WHERE p.status = 'completed' AND p.kind != 'recharge' AND ${filter}`,
+    ...params,
+  ).n;
+  return c.json({ customers, ...totals, totalSpent, page, size });
 });
 
 customersRoute.get('/:id', (c) => {

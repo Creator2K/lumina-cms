@@ -1,4 +1,5 @@
 import { useCompact } from '@/lib/device';
+import { Pager } from '@/components/Pager';
 import { Phone } from 'lucide-react';
 import { useAuth } from '@/contexts/auth';
 import { statement } from '@/lib/export';
@@ -12,6 +13,15 @@ import { api } from '@/lib/api';
 import { Avatar, Badge, Button, Card, EmptyState, Field, Input, Modal, PageLoader, Select, Textarea } from '@/components/ui';
 import { avatarColor, formatDate, money } from '@/lib/format';
 import type { Customer, MemberCard } from '@shared/types';
+
+type CustomerPage = {
+  customers: Customer[];
+  total: number;
+  vipCount: number;
+  totalSpent: number;
+  page: number;
+  size: number;
+};
 
 export function CustomersPage() {
   const compact = useCompact();
@@ -32,16 +42,27 @@ export function CustomersPage() {
     if (searchParams.get('new') === '1') setNewOpen(true);
   }, [searchParams]);
 
-  const { data: customers = [], isLoading } = useQuery<Customer[]>({
-    queryKey: ['customers', search, level],
-    queryFn: () => {
-      const params = new URLSearchParams();
-      if (search) params.set('search', search);
+  const [filter, setFilter] = React.useState({ search: search.trim(), page: 1, size: 20 });
+  React.useEffect(() => {
+    const text = search.trim();
+    if (text === filter.search) return;
+    const timer = window.setTimeout(() => setFilter((prev) => ({ ...prev, search: text, page: 1 })), text ? 180 : 0);
+    return () => clearTimeout(timer);
+  }, [search, filter.search]);
+
+  const { data, isLoading, isError, refetch } = useQuery<CustomerPage>({
+    queryKey: ['customers', filter.search, level, filter.page, filter.size],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ page: String(filter.page), size: String(filter.size) });
+      if (filter.search) params.set('search', filter.search);
       if (level !== 'all') params.set('level', level);
-      const suffix = params.toString();
-      return api.get(`/customers${suffix ? `?${suffix}` : ''}`);
+      return api.get('/customers?' + params, signal);
     },
+    placeholderData: (prev, query) =>
+      query?.queryKey[1] === filter.search && query.queryKey[2] === level ? prev : undefined,
   });
+  const { customers = [], total = 0, vipCount = 0, totalSpent = 0 } = data || {};
+  const list = React.useRef<HTMLDivElement>(null);
 
   const closeNew = (open: boolean) => {
     setNewOpen(open);
@@ -51,9 +72,6 @@ export function CustomersPage() {
       setSearchParams(next, { replace: true });
     }
   };
-
-  const vipCount = customers.filter((customer) => customer.level === 'vip').length;
-  const totalSpent = customers.reduce((sum, customer) => sum + (customer.stats?.totalSpentCents || 0), 0);
 
   return (
     <div className="page customer-page">
@@ -79,7 +97,7 @@ export function CustomersPage() {
             <div>
               <div className="stat-label">客户总数</div>
               <div className="stat-value">
-                {customers.length}
+                {total}
                 <small> 位</small>
               </div>
             </div>
@@ -117,6 +135,7 @@ export function CustomersPage() {
 
       <Card>
         <div
+          ref={list}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -139,16 +158,21 @@ export function CustomersPage() {
               <button
                 key={item.value}
                 className={`filter-chip ${level === item.value ? 'active' : ''}`}
-                onClick={() => setLevel(item.value as any)}
+                onClick={() => {
+                  setLevel(item.value as typeof level);
+                  setFilter((prev) => ({ ...prev, page: 1 }));
+                }}
               >
                 {item.label}
               </button>
             ))}
           </div>
-          <span style={{ marginLeft: 'auto', fontSize: 10.5, color: 'var(--muted)' }}>共 {customers.length} 位客户</span>
+          <span style={{ marginLeft: 'auto', fontSize: 10.5, color: 'var(--muted)' }}>共 {total} 位客户</span>
         </div>
 
-        {isLoading ? (
+        {isError ? (
+          <Button onClick={() => void refetch()}>客户加载失败，重试</Button>
+        ) : isLoading ? (
           <PageLoader />
         ) : customers.length && compact ? (
           <ul className="contacts">
@@ -263,6 +287,18 @@ export function CustomersPage() {
             }
           />
         )}
+        {data && (total > data.size || data.size !== 20) && (
+          <Pager
+            page={data.page}
+            size={data.size}
+            total={total}
+            sizes={[10, 20, 50, 100]}
+            change={(page, size) => {
+              setFilter((prev) => ({ ...prev, page, size }));
+              list.current?.scrollIntoView({ block: 'start' });
+            }}
+          />
+        )}
       </Card>
 
       {target && <TopUp customer={target} close={() => setTarget(null)} />}
@@ -271,6 +307,7 @@ export function CustomersPage() {
         onOpenChange={closeNew}
         onCreated={() => {
           queryClient.invalidateQueries();
+          setFilter((prev) => ({ ...prev, page: 1 }));
           closeNew(false);
         }}
       />
@@ -290,9 +327,9 @@ function NewCustomerModal({
   const a = useAuth().user?.access;
   const [initial, setInitial] = React.useState('');
   const [method, setMethod] = React.useState('wechat');
-  const { data = [] } = useQuery<Customer[]>({
-    queryKey: ['customers-for-select'],
-    queryFn: () => api.get('/customers'),
+  const { data: sources = [] } = useQuery<string[]>({
+    queryKey: ['customers', 'sources'],
+    queryFn: () => api.get('/customers/sources'),
     enabled: open,
   });
   const [form, setForm] = React.useState({
@@ -378,7 +415,7 @@ function NewCustomerModal({
                 '微信',
                 '路过',
                 '复购',
-                ...data.map((c) => c.source).filter(Boolean),
+                ...sources,
               ]),
             ].map((s) => (
               <option key={s}>{s}</option>

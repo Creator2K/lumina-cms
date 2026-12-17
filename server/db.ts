@@ -133,6 +133,8 @@ CREATE TABLE IF NOT EXISTS customers (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_customers_created_at ON customers(created_at);
+CREATE INDEX IF NOT EXISTS idx_customers_updated_at ON customers(updated_at);
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name);
 
@@ -206,6 +208,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_bookings_created_at ON bookings(created_at);
 CREATE INDEX IF NOT EXISTS idx_bookings_start ON bookings(start_at);
 CREATE INDEX IF NOT EXISTS idx_bookings_customer ON bookings(customer_id);
 
@@ -231,6 +234,7 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -302,6 +306,7 @@ CREATE TABLE IF NOT EXISTS followups (
   created_by TEXT REFERENCES users(id),
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_followups_created_at ON followups(created_at);
 CREATE INDEX IF NOT EXISTS idx_followups_customer ON followups(customer_id);
 
 CREATE TABLE IF NOT EXISTS audit_logs (

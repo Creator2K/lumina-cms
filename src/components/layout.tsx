@@ -289,9 +289,9 @@ export function AppLayout() {
           <m.div
             key={location.pathname}
             className="route-content"
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0.35, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           >
             {rights['/' + location.pathname.split('/')[1]] === false ? (
               <div className="page">当前账号没有访问权限</div>

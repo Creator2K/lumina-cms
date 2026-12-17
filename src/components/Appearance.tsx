@@ -30,8 +30,9 @@ function Landscape({ day }: { day: boolean }) {
           key={src}
           src={src}
           alt=""
-          fetchPriority="high"
-          style={{ y: reduced ? 0 : y }}
+          fetchPriority="low"
+          decoding="async"
+          style={{ y: reduced || phone ? 0 : y }}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

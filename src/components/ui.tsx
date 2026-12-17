@@ -157,6 +157,44 @@ export function Select({ className, children, ...props }: React.SelectHTMLAttrib
 }
 
 /* ---------------- Modal / Drawer ---------------- */
+// Keep the form above keyboards that resize only the visual viewport.
+function SheetBody({ children }: { children: React.ReactNode }) {
+  const body = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const panel = body.current!;
+    const sheet = panel.parentElement!;
+    if (!viewport) return;
+    let frame = 0;
+    const resize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (Math.abs(viewport.scale - 1) > 0.01) return;
+        const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+        sheet.style.setProperty('--sheet-bottom', inset + 'px');
+        sheet.style.setProperty('--sheet-height', viewport.height + 'px');
+        const field = document.activeElement;
+        if (field instanceof HTMLElement && panel.contains(field)) {
+          field.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      });
+    };
+    resize();
+    viewport.addEventListener('resize', resize);
+    viewport.addEventListener('scroll', resize);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', resize);
+      viewport.removeEventListener('scroll', resize);
+    };
+  }, []);
+  return (
+    <div className="sheet-body" data-vaul-no-drag ref={body}>
+      {children}
+    </div>
+  );
+}
+
 export function Modal({
   open,
   onOpenChange,
@@ -181,7 +219,9 @@ export function Modal({
         {phone && <Sheet.Handle className="sheet-handle" />}
         <div>
           <DialogPrimitive.Title className="dialog-title">{title}</DialogPrimitive.Title>
-          {subtitle ? <DialogPrimitive.Description className="dialog-sub">{subtitle}</DialogPrimitive.Description> : null}
+          {subtitle ? (
+            <DialogPrimitive.Description className="dialog-sub">{subtitle}</DialogPrimitive.Description>
+          ) : null}
         </div>
         <DialogPrimitive.Close asChild>
           <button className="icon-btn" aria-label="关闭">
@@ -189,7 +229,7 @@ export function Modal({
           </button>
         </DialogPrimitive.Close>
       </div>
-      {children}
+      {phone ? <SheetBody>{children}</SheetBody> : children}
       {footer ? <div className="form-actions">{footer}</div> : null}
     </>
   );

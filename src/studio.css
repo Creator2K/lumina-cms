@@ -408,6 +408,14 @@
     max-width: 100%;
     min-width: 0;
   }
+  .backup-panel .table td[data-label='操作'] {
+    grid-column: 1/-1;
+  }
+  .backup-panel .table td[data-label='操作'] .btn-danger {
+    width: 100%;
+    color: var(--danger);
+    background: var(--danger-soft);
+  }
   .dialog .form-grid > *,
   .field,
   .dialog .form-grid input,
@@ -1280,24 +1288,37 @@
     width: 100%;
     left: 0;
     top: auto;
-    bottom: 0;
     transform: none;
-    max-height: 94dvh;
+    bottom: var(--sheet-bottom, 0px);
+    max-height: 94vh;
+    max-height: min(94dvh, var(--sheet-height, 94dvh));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     border-radius: 25px 25px 0 0;
     border: none;
-    padding: 0 18px calc(18px + env(safe-area-inset-bottom));
+    padding: 0;
     translate: none;
-    overscroll-behavior: contain;
-    scroll-padding: 90px 0;
   }
-  .dialog-header {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    background: var(--surface);
-    backdrop-filter: blur(15px);
-    margin: 0 -18px 16px;
-    padding: 15px 18px 10px;
+  .sheet-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y pinch-zoom;
+    scroll-padding-block: 16px;
+    padding: 16px 18px;
+  }
+  .sheet-body:empty {
+    padding: 0;
+  }
+  .sheet-body:last-child {
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  .dialog .dialog-header {
+    position: relative;
+    flex: none;
+    margin: 0;
+    padding: 22px 18px 10px;
     border-bottom: 1px solid var(--line);
     align-items: center;
   }
@@ -1305,15 +1326,11 @@
     font-size: 21px;
   }
   .dialog .form-actions {
-    position: sticky;
-    bottom: calc(-18px - env(safe-area-inset-bottom));
-    margin: 16px -18px calc(-18px - env(safe-area-inset-bottom));
+    flex: none;
+    margin: 0;
     padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
-    background: var(--surface);
-    backdrop-filter: blur(16px);
     border-top: 1px solid var(--line);
     flex-wrap: wrap;
-    z-index: 1;
   }
   .dialog .form-actions > .btn {
     flex: 1;
@@ -1376,4 +1393,15 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.backup-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.backup-info,
+.backup-panel .cell-main {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }

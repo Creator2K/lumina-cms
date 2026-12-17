@@ -1,10 +1,9 @@
 import { Hono } from 'hono';
 import { all, businessNo, get, id, now, run, transaction } from '../db.js';
 import { check, validateSlot, notify } from '../work.js';
-import { mapResource } from '../mappers.js';
 import { createOrder } from './finance.js';
 import { allow, type AppEnv } from '../auth.js';
-import { getBooking, listBookings, visibleBooking } from '../repo.js';
+import { getBooking, listBookings, scheduleResources, visibleBooking } from '../repo.js';
 
 export const bookingsRoute = new Hono<AppEnv>();
 
@@ -35,6 +34,7 @@ bookingsRoute.get('/events', (c) => {
     c.req.query('from') || '',
     c.req.query('to') || '9999',
   );
+  const resources = scheduleResources(rows, 'event');
   return c.json(
     rows
       .map((e) => ({
@@ -46,10 +46,7 @@ bookingsRoute.get('/events', (c) => {
         startAt: e.start_at,
         endAt: e.end_at,
         status: 'confirmed',
-        resources: all(
-          'SELECT r.* FROM resources r JOIN event_resources er ON er.resource_id=r.id WHERE er.event_id=?',
-          e.id,
-        ).map(mapResource),
+        resources: resources.get(e.id) || [],
       }))
       .filter((e) => user.access?.allBookings || e.resources.some((r) => r.userId === user.id)),
   );
@@ -81,6 +78,20 @@ bookingsRoute.get('/', (c) => {
     status,
   });
   return c.json(bookings.map((b) => visibleBooking(b, c.get('user'))));
+});
+
+// Order picker needs a label, customer and price, not every booking's resources and payment history.
+bookingsRoute.get('/order-options', allow('finance'), (c) => {
+  const user = c.get('user');
+  const own = !user.access?.allBookings;
+  const restriction = own
+    ? 'AND EXISTS (SELECT 1 FROM booking_resources br JOIN resources r ON r.id=br.resource_id WHERE br.booking_id=b.id AND r.user_id=?)'
+    : '';
+  return c.json(all(
+    `SELECT b.id, b.title, b.customer_id AS customerId, b.total_cents AS totalCents, b.start_at AS startAt
+     FROM bookings b WHERE b.status NOT IN ('cancelled','no_show') ${restriction} ORDER BY b.start_at`,
+    ...(own ? [user.id] : []),
+  ));
 });
 
 bookingsRoute.get('/:id', (c) => {

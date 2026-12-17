@@ -6,7 +6,8 @@ import { format, startOfMonth } from 'date-fns';
 import { BarChart3, CalendarRange, Download, TrendingUp, Users, Wallet } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Badge, Button, Card, CardHead, Input, PageLoader } from '@/components/ui';
-import { BookingTypeChart, MethodBars, MiniBarChart } from '@/components/charts';
+import { MethodBars } from '@/components/MethodBars';
+import { BookingTypeChart, MiniBarChart } from '@/components/charts';
 import { money } from '@/lib/format';
 import type { ReportData } from '@shared/types';
 

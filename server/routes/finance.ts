@@ -1,3 +1,4 @@
+import { addDays, format, parseISO } from 'date-fns';
 import { Hono } from 'hono';
 import { all, businessNo, get, id, now, run, today, transaction } from '../db.js';
 import { check, linkOrder } from '../work.js';
@@ -9,14 +10,32 @@ import { insertLedger } from '../repo.js';
 export const financeRoute = new Hono<AppEnv>();
 financeRoute.use('*', allow('finance'));
 
-function paymentsForOrder(orderId: string) {
-  return all<any>(
+function ordersWithDetails(rows: any[]) {
+  if (!rows.length) return [];
+  const ids = JSON.stringify(rows.map((row) => row.id));
+  const items = all(
+    'SELECT * FROM order_items WHERE order_id IN (SELECT value FROM json_each(?)) ORDER BY rowid',
+    ids,
+  );
+  const payments = all(
     `SELECT p.*, c.name AS customer_name, o.order_no FROM payments p
      JOIN customers c ON c.id = p.customer_id
      LEFT JOIN orders o ON o.id = p.order_id
-     WHERE p.order_id = ? ORDER BY p.paid_at DESC`,
-    orderId,
-  ).map(mapPayment);
+     WHERE p.order_id IN (SELECT value FROM json_each(?)) ORDER BY p.paid_at DESC`,
+    ids,
+  );
+  const byOrder = (entries: any[]) => {
+    const groups = new Map<string, any[]>();
+    for (const entry of entries) {
+      const group = groups.get(entry.order_id) ?? [];
+      group.push(entry);
+      groups.set(entry.order_id, group);
+    }
+    return groups;
+  };
+  const lines = byOrder(items);
+  const receipts = byOrder(payments);
+  return rows.map((row) => mapOrder(row, lines.get(row.id), receipts.get(row.id)?.map(mapPayment)));
 }
 
 function recordPayment(params: {
@@ -162,9 +181,7 @@ financeRoute.get('/orders', (c) => {
     size,
     (page - 1) * size,
   );
-  const orders = rows.map((order) =>
-    mapOrder(order, all('SELECT * FROM order_items WHERE order_id=?', order.id), paymentsForOrder(order.id)),
-  );
+  const orders = ordersWithDetails(rows);
   return c.json(c.req.query('page') ? { orders, total: count, page, size } : orders);
 });
 
@@ -268,7 +285,7 @@ export function createOrder(body: any, user: User) {
      FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.id = ?`,
     oid,
   );
-  return mapOrder(row, all<any>('SELECT * FROM order_items WHERE order_id = ?', oid), paymentsForOrder(oid));
+  return ordersWithDetails([row])[0];
 }
 
 financeRoute.post('/orders/:id/payments', allow('finance'), async (c) => {
@@ -349,15 +366,18 @@ financeRoute.get('/summary', (c) => {
   const from = c.req.query('from') || `${today().slice(0, 8)}01`;
   const to = c.req.query('to') || today();
   const rows = all<any>(
-    `SELECT method, kind, amount_cents FROM payments
-     WHERE status = 'completed' AND method!='wallet' AND date(paid_at) >= date(?) AND date(paid_at) <= date(?)`,
+    `SELECT method, kind, paid_at, amount_cents FROM payments
+     WHERE status = 'completed' AND method!='wallet' AND paid_at >= date(?) AND paid_at < date(?, '+1 day')`,
     from,
     to,
   );
   let revenue = 0;
   let refund = 0;
   const methods: Record<string, number> = {};
+  const daily = new Map<string, number>();
   for (const row of rows) {
+    const day = row.paid_at.slice(0, 10);
+    daily.set(day, (daily.get(day) ?? 0) + row.amount_cents);
     if (row.amount_cents < 0 || row.kind === 'refund') {
       refund += Math.abs(row.amount_cents);
     } else {
@@ -368,7 +388,17 @@ financeRoute.get('/summary', (c) => {
   const pending = get(
     "SELECT COALESCE(SUM(total_cents-paid_cents),0) AS pendingAmount,COUNT(CASE WHEN status='partial' THEN 1 END) AS partial FROM orders WHERE status IN ('pending','partial')",
   );
-  return c.json({ ...pending, from, to, revenueCents: revenue - refund, refundCents: refund, paymentMethods: methods });
+  const summary = { ...pending, from, to, revenueCents: revenue - refund, refundCents: refund, paymentMethods: methods };
+  if (!c.get('user').access?.reports || c.req.query('trend') !== '1') return c.json(summary);
+  const count = get("SELECT COUNT(*) AS n FROM orders WHERE created_at >= ? AND created_at < date(?, '+1 day')", from, to).n;
+  const revenueTrend = [];
+  const end = parseISO(to);
+  if (Number.isNaN(end.getTime())) return c.json({ error: '请检查日期' }, 400);
+  for (let i = 13; i >= 0; i--) {
+    const date = format(addDays(end, -i), 'yyyy-MM-dd');
+    if (date >= from) revenueTrend.push({ date, revenue: daily.get(date) ?? 0 });
+  }
+  return c.json({ ...summary, avgOrderCents: count ? Math.round(summary.revenueCents / count) : 0, revenueTrend });
 });
 
 financeRoute.get('/daily', (c) => {
